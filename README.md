@@ -14,9 +14,9 @@
 
 ## 🎬 Demo-Video: Features & Engineering-Herausforderungen
 
-[![Planetor Demo-Video ansehen – Features & Herausforderungen](docs/planetor-demo-poster.png)](docs/planetor-demo.mp4)
+https://github.com/user-attachments/assets/07b40ee6-fdb5-4af6-91eb-39974b2db315
 
-👉 **[Demo-Video direkt öffnen (`docs/planetor-demo.mp4`)](docs/planetor-demo.mp4)** *(ca. 60 Sek., 1280 × 720, H.264)*
+*Direkt hier im Browser abspielbar · Alternativ: [Volle HD-Version herunterladen (`docs/planetor-demo.mp4`, 35 MB)](docs/planetor-demo.mp4)*
 
 Das Video zeigt die 7 wichtigsten Meilensteine – jeweils mit **Feature** und der dahinterstehenden **technischen Herausforderung**:
 
