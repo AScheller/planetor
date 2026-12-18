@@ -1,0 +1,12 @@
+/build/
+/Planetor.exe
+/Planetor.log
+/Planetor-*.bmp
+/Planetor-*.png
+/Planetor-*.mp4
+/Planetor-*.zip
+*.obj
+*.pdb
+/cache/
+/Planetor-*.ini
+/Worlds/

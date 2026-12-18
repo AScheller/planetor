@@ -1,0 +1,6 @@
+NVIDIA GeForce GTX 1080 1920 x 1080
+Drainage Worlds\drain-v2-1847-6455511419012400243.bin  loaded  outlets 12205
+view  fps  mean_ms  p95_ms  worst_ms  cpu_ms  shadows  terrain  vegetation  lighting  resolve  scale_pct  trees_in_view  detailed  placed  over_16.67ms
+26  117.71  8.50  11.16  14.86  0.45  1.47  1.23  0.73  3.27  0.31  100.00  102  13  26707  0
+27  127.02  7.87  10.72  40.19  0.47  1.47  1.49  0.46  2.53  0.29  100.00  111  13  26707  1
+28  78.92  12.67  15.93  19.87  0.56  1.21  2.57  2.68  4.25  0.29  100.00  7253  11  26707  6

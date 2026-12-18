@@ -1,0 +1,4 @@
+NVIDIA GeForce GTX 1080 1920 x 1080
+view  fps  mean_ms  p95_ms  worst_ms  cpu_ms  shadows  terrain  vegetation  lighting  resolve  scale_pct
+6  101.26  9.88  12.49  15.61  0.45  0.72  1.99  1.06  4.60  0.33  100.00
+7  164.26  6.09  8.09  11.89  0.33  0.38  1.84  0.00  2.72  0.34  100.00
