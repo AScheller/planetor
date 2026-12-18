@@ -239,6 +239,10 @@ void smokeTest(Renderer& r){
     require(!quickUI.active()&&page==quickUI.matches[0]/8,"Search jump failed");
     quickUI.open(QuickMode::Examples);
     require(quickUI.active()&&quickUI.exampleNames.size()>=20,"Examples browser failed");
+    quickUI.activateItem(2,false);
+    require(quickUI.active()&&quickUI.activeExample==2,"Examples browser should stay open on click");
+    require(quickUI.stepExample(1)&&quickUI.activeExample==3,"Next example step failed");
+    require(quickUI.stepExample(-1)&&quickUI.activeExample==2,"Previous example step failed");
     frame("build/v13-examples.bmp");
     quickUI.open(QuickMode::Help);
     require(quickUI.active()&&quickUI.mode==QuickMode::Help,"Help overlay failed");

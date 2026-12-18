@@ -229,8 +229,15 @@ void paint(){
     zoomKey(254,36,"+",uiPercent()<std::min(300,W/80*25));
     box(17,64,dock.w()-2,33,ink);
     label(32,70,panels[page],accent,0);
-    box(end-155,66,143,28,accent);
-    label(end-155,70,"Open window   F1",ink,2,143);
+    auto subBtn=[&](int x,int w,const char* txt,bool hi){
+        bool hv=hx>=x&&hx<x+w&&header>=66&&header<94;
+        box(x,66,w,28,hi||hv?accent:panel);
+        label(x,70,txt,hi||hv?ink:paper,2,w);
+    };
+    subBtn(end-180,22,"<",false);
+    subBtn(end-155,54,"Scenes",quickUI.mode==QuickMode::Examples);
+    subBtn(end-98,22,">",false);
+    subBtn(end-70,58,"Pop F1",true);
     box(16,97,dock.w(),1,stroke);
     if(maxScroll()){
         box(end-11,headerEnd,5,uiBottom()-headerEnd,panel);
@@ -264,7 +271,7 @@ struct FlightStep{
 void fly(float dt,float motionDt){
     advance(dt);
     fps=fps==0?1/std::max(.001f,dt):fps*.93f+.07f/std::max(.001f,dt);
-    if(GetForegroundWindow()!=window||editing>=0||panelDrag.edges||grab.id||quickUI.active())return;
+    if(GetForegroundWindow()!=window||editing>=0||panelDrag.edges||grab.id||(quickUI.active()&&quickUI.mode!=QuickMode::Examples))return;
     dt=motionDt;
     auto held=[](int k){return int((GetAsyncKeyState(k)&0x8000)!=0);};
     double dist=std::max(0.,cam.alt-cam.ground);
@@ -327,6 +334,8 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         if(quickUI.handleKey(w,ctrl,shift)){redraw=true;return 0;}
         if(ctrl&&w=='F'){stopTour();quickUI.open(QuickMode::Search);return 0;}
         if(ctrl&&w=='E'){stopTour();quickUI.open(QuickMode::Examples);return 0;}
+        if(w==VK_OEM_4&&editing<0){stopTour();quickUI.stepExample(-1);return 0;}
+        if(w==VK_OEM_6&&editing<0){stopTour();quickUI.stepExample(1);return 0;}
         if((ctrl&&w=='H')||(w==VK_OEM_2&&editing<0)){stopTour();quickUI.open(QuickMode::Help);return 0;}
         if(ctrl&&w=='Z'&&editing<0){stopTour();undoEdit();return 0;}
         if(ctrl&&w=='Y'&&editing<0){stopTour();redoEdit();return 0;}
@@ -437,8 +446,8 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         if(panelDrag.edges||grab.id)return 0;
         stopTour();
         float steps=GET_WHEEL_DELTA_WPARAM(w)/120.f;
-        if(quickUI.handleWheel(steps))return 0;
         POINT point{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&point);
+        if(quickUI.handleWheel(point.x,point.y,steps))return 0;
         uiPointer(point.x,point.y);
         int id=topAt(point.x,point.y);
         if(id>0){toolWheel(id,point.x,point.y,int(w),steps);return 0;}
@@ -482,8 +491,11 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
             return 0;
         }
         if(dock.contains(mouseX,mouseY)&&dock.localY(mouseY)<headerEnd){
-            int x=dock.localX(mouseX);
-            if(x>=dock.w()+16-155&&x<dock.w()+4)openPage(page);
+            int x=dock.localX(mouseX),end=16+dock.w();
+            if(x>=end-180&&x<end-158)quickUI.stepExample(-1);
+            else if(x>=end-155&&x<end-101)quickUI.open(QuickMode::Examples);
+            else if(x>=end-98&&x<end-76)quickUI.stepExample(1);
+            else if(x>=end-70&&x<end-12)openPage(page);
             return 0;
         }
         if(dock.contains(mouseX,mouseY)&&maxScroll()&&dock.localX(mouseX)>=dock.w()+2&&my>=16){

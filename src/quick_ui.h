@@ -9,7 +9,7 @@ struct QuickUI {
     std::string query;
     std::vector<int> matches;
     std::vector<std::string> exampleNames;
-    int selected=0,scroll=0,hover=-1;
+    int selected=0,scroll=0,hover=-1,activeExample=-1;
     bool dirty=true;
     int pxW=0,pxH=0,pxX=0,pxY=0,scalePct=100;
 
@@ -44,7 +44,32 @@ struct QuickUI {
         if(mode==next){close();return;}
         mode=next;selected=0;scroll=0;hover=-1;dirty=true;editing=-1;entered.clear();
         if(mode==QuickMode::Search){query.clear();refreshMatches();}
-        if(mode==QuickMode::Examples)refreshExamples();
+        if(mode==QuickMode::Examples){
+            refreshExamples();
+            if(activeExample>=0&&activeExample<int(exampleNames.size())){
+                selected=activeExample;ensureVisible();
+            }
+        }
+    }
+    bool stepExample(int delta){
+        if(exampleNames.empty())refreshExamples();
+        if(exampleNames.empty())return false;
+        int n=int(exampleNames.size());
+        int next=activeExample<0?(delta>=0?0:n-1):(activeExample+delta%n+n)%n;
+        return loadExampleByIndex(next);
+    }
+    bool loadExampleByIndex(int index){
+        if(index<0||index>=int(exampleNames.size()))return false;
+        std::string name=exampleNames[index];
+        activeExample=index;
+        selected=index;
+        if(mode==QuickMode::Examples)ensureVisible();
+        dirty=true;
+        mapMode=0;
+        bool ok=loadScene("Examples/"+name+".ini");
+        notify(ok?std::to_string(index+1)+"/"+std::to_string(exampleNames.size())+" "+name:"Example missing");
+        redraw=true;
+        return ok;
     }
     void close(){
         if(mode==QuickMode::None)return;
@@ -58,17 +83,18 @@ struct QuickUI {
         return mode==QuickMode::Search?int(matches.size()):
                mode==QuickMode::Examples?int(exampleNames.size()):0;
     }
-    int logicalW()const{return mode==QuickMode::Help?760:520;}
-    int logicalH()const{return mode==QuickMode::Help?464:460;}
-    int visibleRows()const{return mode==QuickMode::Examples?18:10;} // Examples uses 2 columns x 9 rows
+    int logicalW()const{return mode==QuickMode::Help?760:mode==QuickMode::Examples?344:520;}
+    int logicalH()const{return mode==QuickMode::Help?464:mode==QuickMode::Examples?520:460;}
+    int exampleRowsVisible()const{return 11;}
+    int visibleRows()const{return mode==QuickMode::Examples?exampleRowsVisible()*2:10;}
     void ensureVisible(){
         if(mode==QuickMode::Search){
-            int rows=visibleRows();
+            int rows=10;
             if(selected<scroll)scroll=selected;
             if(selected>=scroll+rows)scroll=selected-rows+1;
             scroll=clamp(scroll,0,std::max(0,int(matches.size())-rows));
         }else if(mode==QuickMode::Examples){
-            int row=selected/2,rows=9,totalRows=(int(exampleNames.size())+1)/2;
+            int row=selected/2,rows=exampleRowsVisible(),totalRows=(int(exampleNames.size())+1)/2;
             if(row<scroll)scroll=row;
             if(row>=scroll+rows)scroll=row-rows+1;
             scroll=clamp(scroll,0,std::max(0,totalRows-rows));
@@ -85,13 +111,8 @@ struct QuickUI {
             else{page=targetPage;raisePanel(0);redraw=true;}
             notify(std::string(panels[targetPage])+" -> "+sliders[sliderId].title);
         }else if(mode==QuickMode::Examples){
-            if(index<0||index>=int(exampleNames.size()))return;
-            std::string name=exampleNames[index];
-            close();
-            mapMode=0;
-            bool ok=loadScene("Examples/"+name+".ini");
-            notify(ok?"Example   "+name:"Example missing");
-            redraw=true;
+            // Stay open so the user can click straight through all 28 scenes live.
+            loadExampleByIndex(index);
         }
     }
     bool handleKey(WPARAM key,bool ctrl,bool shift){
@@ -124,11 +145,13 @@ struct QuickUI {
             selected=std::max(0,selected-(mode==QuickMode::Examples?10:8));
             ensureVisible();dirty=true;return true;
         }
+        if(mode==QuickMode::Examples&&key==VK_OEM_4){stepExample(-1);return true;}
+        if(mode==QuickMode::Examples&&key==VK_OEM_6){stepExample(1);return true;}
         if(mode==QuickMode::Search&&key==VK_BACK){
             if(!query.empty()){query.pop_back();selected=0;refreshMatches();dirty=true;}
             return true;
         }
-        return true;
+        return mode!=QuickMode::Examples;
     }
     bool handleChar(WPARAM ch){
         if(mode!=QuickMode::Search)return false;
@@ -149,39 +172,56 @@ struct QuickUI {
             return idx<int(matches.size())?idx:-1;
         }
         if(mode==QuickMode::Examples){
-            if(ly<62||ly>=62+9*38||lx<16||lx>=logicalW()-16)return -1;
-            int col=(lx-16)>=((logicalW()-32)/2)?1:0;
-            int row=scroll+(ly-62)/38;
+            if(ly<62||ly>=62+exampleRowsVisible()*37||lx<14||lx>=logicalW()-14)return -1;
+            int col=(lx-14)>=((logicalW()-28)/2)?1:0;
+            int row=scroll+(ly-62)/37;
             int idx=row*2+col;
             return idx<int(exampleNames.size())?idx:-1;
         }
         return -1;
     }
+    bool contains(int sx,int sy)const{
+        return active()&&sx>=pxX&&sy>=pxY&&sx<pxX+pxW&&sy<pxY+pxH;
+    }
     bool handleMouseMove(int sx,int sy){
         if(!active())return false;
+        if(mode==QuickMode::Examples&&!contains(sx,sy)){
+            if(hover>=0){hover=-1;dirty=true;}
+            return false;
+        }
         int h=hitItem(sx,sy);
         if(h!=hover){hover=h;if(h>=0)selected=h;dirty=true;}
         return true;
     }
     bool handleMouseDown(int sx,int sy,bool rightClick,bool shift){
         if(!active())return false;
-        if(sx<pxX||sy<pxY||sx>=pxX+pxW||sy>=pxY+pxH){close();return true;}
+        if(!contains(sx,sy)){
+            // Keep Examples Browser pinned on the right while interacting with the 3D scene or editor.
+            if(mode==QuickMode::Examples)return false;
+            close();return true;
+        }
         int lx=int(floor((sx-pxX)*100./scalePct));
         int ly=int(floor((sy-pxY)*100./scalePct));
         if(ly<44&&lx>=logicalW()-42){close();return true;}
+        if(mode==QuickMode::Examples&&ly<44){
+            if(lx>=logicalW()-104&&lx<logicalW()-76){stepExample(-1);return true;}
+            if(lx>=logicalW()-72&&lx<logicalW()-44){stepExample(1);return true;}
+            return true;
+        }
         int idx=hitItem(sx,sy);
         if(idx>=0)activateItem(idx,rightClick||shift);
         return true;
     }
-    bool handleWheel(float steps){
+    bool handleWheel(int sx,int sy,float steps){
         if(!active())return false;
+        if(mode==QuickMode::Examples&&!contains(sx,sy))return false;
         int delta=steps>0?-1:1;
         if(mode==QuickMode::Search){
             int maxS=std::max(0,int(matches.size())-10);
             scroll=clamp(scroll+delta*2,0,maxS);
             dirty=true;
         }else if(mode==QuickMode::Examples){
-            int maxS=std::max(0,(int(exampleNames.size())+1)/2-9);
+            int maxS=std::max(0,(int(exampleNames.size())+1)/2-exampleRowsVisible());
             scroll=clamp(scroll+delta*2,0,maxS);
             dirty=true;
         }
@@ -207,8 +247,8 @@ struct QuickUI {
         int sc=clamp(std::min({uiPercent(),maxScaleW,maxScaleH}),75,150);
         int newW=std::min(UIW,MulDiv(lw,sc,100));
         int newH=std::min(1088,MulDiv(lh,sc,100));
-        int newX=std::max(0,(W-newW)/2);
-        int newY=std::max(0,(H-newH)/2);
+        int newX=mode==QuickMode::Examples?std::max(0,W-newW-16):std::max(0,(W-newW)/2);
+        int newY=mode==QuickMode::Examples?std::max(0,std::min(16,H-newH)):std::max(0,(H-newH)/2);
         if(!dirty&&newW==pxW&&newH==pxH&&newX==pxX&&newY==pxY&&sc==scalePct)return;
         dirty=false;pxW=newW;pxH=newH;pxX=newX;pxY=newY;scalePct=sc;
 
@@ -226,9 +266,13 @@ struct QuickUI {
         box(0,0,lw,lh,accent);box(2,2,lw-4,lh-4,ink);
         box(2,2,lw-4,44,panel);box(2,46,lw-4,1,stroke);
         const char* heading=mode==QuickMode::Search?"Parameter Search   (Ctrl+F)":
-                            mode==QuickMode::Examples?"Examples Browser   (Ctrl+E)":
+                            mode==QuickMode::Examples?"Scenes   (Ctrl+E)":
                             "Planetor Shortcuts & Controls   (?)";
-        mlabel(16,12,heading,accent,0,lw-64);
+        mlabel(16,12,heading,accent,0,mode==QuickMode::Examples?lw-124:lw-64);
+        if(mode==QuickMode::Examples){
+            box(lw-104,9,28,28,ink);mlabel(lw-104,12,"<",accent,0,28,DT_CENTER);
+            box(lw-72,9,28,28,ink);mlabel(lw-72,12,">",accent,0,28,DT_CENTER);
+        }
         box(lw-38,9,28,28,ink);mlabel(lw-38,13,"x",paper,0,28,DT_CENTER);
 
         char buf[128];
@@ -254,18 +298,22 @@ struct QuickUI {
             sprintf_s(buf,"%u matches  |  Enter/Click: Jump  |  Shift+Click: Window  |  Esc: Close",unsigned(matches.size()));
             mlabel(16,lh-28,buf,soft,2,lw-32);
         }else if(mode==QuickMode::Examples){
-            int colW=(lw-40)/2;
-            for(int r=0;r<9;r++)for(int c=0;c<2;c++){
+            int colW=(lw-36)/2;
+            for(int r=0;r<exampleRowsVisible();r++)for(int c=0;c<2;c++){
                 int idx=(scroll+r)*2+c;
                 if(idx>=int(exampleNames.size()))continue;
-                int x=16+c*(colW+8),y=62+r*38;
-                bool sel=idx==selected;
-                box(x,y,colW,32,sel?accent:panel);
-                mlabel(x+12,y+7,exampleNames[idx].c_str(),sel?ink:paper,0,colW-20);
+                int x=14+c*(colW+8),y=62+r*37;
+                bool current=idx==activeExample;
+                bool isHover=idx==hover||idx==selected;
+                box(x,y,colW,31,current?accent:isHover?stroke:panel);
+                mlabel(x+10,y+7,exampleNames[idx].c_str(),current?ink:isHover?accent:paper,0,colW-18);
             }
-            if(exampleNames.empty())mlabel(24,80,"No .ini files found in Examples/.",soft,0,lw-48);
-            sprintf_s(buf,"%u scenes in Examples/  |  Click or Enter: Load  |  Wheel: Scroll  |  Esc: Close",unsigned(exampleNames.size()));
-            mlabel(16,lh-28,buf,soft,2,lw-32);
+            if(exampleNames.empty())mlabel(20,80,"No .ini files found in Examples/.",soft,0,lw-40);
+            if(activeExample>=0&&activeExample<int(exampleNames.size()))
+                sprintf_s(buf,"%d/%u: %s  |  [ / ] Prev/Next  |  Esc: Close",activeExample+1,unsigned(exampleNames.size()),exampleNames[activeExample].c_str());
+            else
+                sprintf_s(buf,"%u scenes  |  Click any scene (stays open)  |  Esc: Close",unsigned(exampleNames.size()));
+            mlabel(14,lh-26,buf,soft,2,lw-28);
         }else{
             struct Row{const char* k;const char* d;};
             static const Row left[]={
@@ -286,7 +334,7 @@ struct QuickUI {
                 {"F3 / Ctrl+F3","Reset window / reset all windows"},
                 {"F5 / F9","Save / Load scene slot (1-5)"},
                 {"Ctrl + F","Parameter Search (176 sliders)"},
-                {"Ctrl + E","Examples Browser (28 scenes)"},
+                {"Ctrl+E / [ ]","Scenes browser / prev & next scene"},
                 {"Ctrl+Z / Ctrl+Y","Undo / Redo parameter edits"},
                 {"Ctrl+Shift+R","Reset current page to defaults"},
                 {"Alt + Enter","Toggle borderless fullscreen"},
