@@ -1,0 +1,12 @@
+world.cpp
+Compiled 4208 deterministic plant and rock instructions.
+19649 reaches, 852 cross-face edges, 13423 flooded cells, 12205 outlets. Disk round trip passed.
+Solar angles, hemispheres, equinox, polar day/night and leaf cycle passed.
+Water budget after 14h: relative error 3.80427e-08, rain, evaporation, snow, melt and tide active.
+Dry evaporation, lake and river rise, level gain, fixed time step and wind tests passed.
+Catchment ms 345.592, sediment 28836.6 = 14993.7 + 13842.9
+Floor at 8m offset: 934 new evaluations vs 14029 full, byte-identical.
+Visible root spans 1589 vs 980 without forks.
+Stronger storm, infiltration, dry bed, reuse and competition tests passed.
+Trees 26707, height at 8/80 growing years 1.04074 / 13.6009, dry 7.69543 m
+World tests passed. Peak patches 2932, finest level 21

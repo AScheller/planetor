@@ -211,7 +211,7 @@ Vertex treeVertex(uint id,uint instance) {
     float3 U=normalize(cross(pole.xyz,abs(pole.y)<.8?float3(0,1,0):float3(1,0,0)));
     float3 V=cross(pole.xyz,U);
     float3 lean=U*(frac(seed*2)-.5)+V*(frac(seed*7)-.5);
-    float3 axis=pole.xyz+lean*.117;
+    float3 axis=pole.xyz+lean*(.068+.195*frac(seed*.811));
     float size=tree.w*(1-smoothstep(530,770,length(foot)));
     if(id>=1500){
         Vertex plant;plant.river=0;
@@ -278,6 +278,7 @@ Vertex treeVertex(uint id,uint instance) {
                 plant.river.x=frac(floor(raw/21.)*.381966+seed);
             }else if(type==2){
                 plant.river.z=-macro;
+                plant.river.x=dot(dir*q.x+cross(pole.xyz,dir)*q.y,sun.xyz);
             }
             // Vary the points of emergence from a shared root clump.
             // A branch and its detailed leaves use the same parent ID.
@@ -391,7 +392,7 @@ Vertex treeVertex(uint id,uint instance) {
     float width=sim.treeWidth*sim.crownSpread*(.9+.38*frac(seed*.37))*(1.15-.15*maturity)*(.87+.22*health);
     Vertex o;o.river=0;
     float3 bladeNormal=0;
-    float overlap=sim.lodBlend*(1+.35*season.w);
+    float overlap=min(.65,sim.lodBlend*(1.32+.30*season.w));
     float distant=smoothstep(1-overlap,1,range/sim.nearTrees);
     float3 p=0;
     float h=0;
@@ -466,6 +467,15 @@ Vertex treeVertex(uint id,uint instance) {
         float load=sim.limbLoad*(1+.67*saturate(levels.w*.17))/sim.stiffness;
         float sag=min(.128,(hardwood?.85:3.1)*reach*reach*reach*load);
         p=axis*h+(dir*q.x+cross(pole.xyz,dir)*q.y)*width-pole.xyz*sag;
+    }
+    // A persistent direction of growth flattens one side of the crown.
+    // Apply this deformation to both levels and to each attached leaf.
+    if(id>=126){
+        float3 spread=p-axis*h;
+        float3 prevailing=U*frac(seed*.731)+V*(frac(seed*.339)-.5);
+        float lateral=dot(spread,prevailing);
+        float lift=(frac(seed*.167)-.5)*(hardwood?.57:.27);
+        p+=prevailing*(lateral*(frac(seed*.81)*.44-.28))+pole.xyz*(lateral*lift);
     }
     // Both representations share a tree-space gradient. A card turning
     // edge-on should not turn its entire branch from sunlit to dark.
@@ -551,6 +561,13 @@ float4 pineMaterial(Vertex i,float3 micro){
         // holds 64 quantized incidence values and 15 levels of cuticle sheen.
         float3 n=normalize(i.normal);
         float3 eye=-normalize(i.rel);
+        // Emboss the midrib and angled veins in the local tangent plane.
+        float3 dx=ddx(i.rel),dy=ddy(i.rel);
+        float3 tx=cross(dy,n),ty=cross(n,dx);
+        float det=dot(dx,tx);
+        float relief=.0011*ribs;
+        float3 grad=ddx(relief)*tx+ddy(relief)*ty;
+        n=normalize(n-grad*sign(det)/max(abs(det),max(1e-8,3*length(grad))));
         n=normalize(n+(.048*cloud.xyz+.038*fleck.xyz+.021*pores.xyz*detail));
         n*=dot(n,eye)<0?-1:1;
         float cosine=dot(n,sun.xyz);
@@ -621,7 +638,7 @@ float4 pineMaterial(Vertex i,float3 micro){
         float dust=smoothstep(sim.snow-250,sim.snow+150,pole.w+dot(i.rel,pole.xyz)+1400*abs(pole.y)+g.z*100);
         dust=max(dust,saturate(levels.w*.3+g.x*.25-.08));
         rock=lerp(rock,float3(.7,.78,.85),dust*smoothstep(.64,.94,dot(norm,pole.xyz)));
-        return float4(rock*lerp(smoothstep(-.4,.31,i.data.x),.54+.46*smoothstep(-.32,.26,i.data.x),i.river.z),-1-dot(normalize(norm+sim.stoneBreak*(g.xyz*.22+speck.xyz*.17)),sun.xyz));
+        return float4(rock*lerp(.27+.73*smoothstep(-.59,.31,i.data.x),.54+.46*smoothstep(-.32,.26,i.data.x),i.river.z),-1-dot(normalize(norm+sim.stoneBreak*(g.xyz*.22+speck.xyz*.17)),sun.xyz));
     }
     float2 uv=i.canopy;
     if(i.data.y==-6){
@@ -632,6 +649,8 @@ float4 pineMaterial(Vertex i,float3 micro){
     [branch]if(i.data.y>0){
         float4 b=leafMask(i);
         float light=saturate(.12+.78*b.x+.24*i.normal.x+.12*i.data.x);
+        bool shrub=i.data.y==2 && i.normal.z>.99999;
+        if(shrub)light*=.79;
         bool hardwood=i.data.y==2||i.data.y==4;
         float3 color=lerp(float3(.012,.029,.017),float3(.118,.157,.068),light*light);
         if(hardwood){
@@ -656,7 +675,7 @@ float4 pineMaterial(Vertex i,float3 micro){
         float height=smoothstep(.22,.96,crown);
         // Sky aperture is independent of sun direction. Use shoot density,
         // branch height and gaps at the scale of a whole branch cluster.
-        float opening=saturate(.19+.47*height+.31*(light-.5)
+        float opening=saturate((shrub?.06:.19)+.47*height+.31*(light-.5)
                               +.23*group.x+.12*clumps+.15*group.w);
         opening=lerp(opening,.5+.5*opening,outer*.33);
         float incidence=dot(sun.xyz,pole.xyz);
@@ -699,12 +718,16 @@ float4 pineMaterial(Vertex i,float3 micro){
             float2 ray=float2(dot(i.rel,T),dot(i.rel,B))*.009/max(.36*length(i.rel),abs(dot(i.rel,N)));
             Finish grain=scanSurface(st,0,mip,ray);
             float growth=saturate(moss*.69+.34*lichen+.19*flux.x);
-            float3 tint=lerp(float3(.67,.68,.62),float3(1,.84,.73),i.normal.x);
+            float3 tint=lerp(float3(.61,.67,.67),float3(.97,.82,.71),i.normal.x);
             tint=lerp(tint,float3(.45,.65,.25),growth);
             // Moist recesses stay dark. Raised flakes pick up the sky.
             float ridge=saturate(.54+dot(grain.xy,float2(.48,-.39))+.26*curl.z);
             float3 albedo=lerp(grain.rgb,dot(grain.rgb,float3(.21,.72,.07)),.23);
             float3 wood=albedo*tint*sim.bark*(.97+.19*tuft+.28*ridge);
+            // Ridges weather to grey, damp furrows retain deeper pigment.
+            float exposed=saturate((ridge-.31)*1.6-.42*growth);
+            wood=lerp(wood,dot(wood,float3(.26,.64,.1))*float3(1.09,1.08,1.03),exposed*.37);
+            wood*=.8+.26*groove+.12*ridge;
             wood*=lerp(float3(.79,.84,.83),float3(1.09,1.05,1.02),ridge);
             float3 face=normalize(N+.97*(T*grain.xy.x+B*grain.xy.y)*weight);
             return float4(lerp(bark,wood,weight),-1-dot(face,sun.xyz));

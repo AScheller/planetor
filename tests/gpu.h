@@ -182,6 +182,7 @@ void smokeTest(Renderer& r){
     key(VK_F3);require(dock.x==16&&dock.y==16&&dock.w()==320&&uiPercent()==150,"F3 reset failed");
     logFile<<"Panel drag, both corners, zoomed slider, window clamp and reset passed"<<std::endl;
     r.resize(1920,1080);frame("");logFile<<"Resized to 1080p"<<std::endl;
+    r.pipelined=true;
     page=2;key(VK_F1);
     require(layerOrder.size()==2&&layerOrder.back()==3,"Tree tool did not open");
     auto& forestTool=detached[2];
@@ -218,6 +219,11 @@ void smokeTest(Renderer& r){
     require(layerOrder==std::vector<int>({0,5}),"Close hit wrong panel");
     key('H');frame("");require(!show&&uiBase==0,"Tool hide failed");
     key('H');frame("");require(show&&lighting.x==1215,"Tool restore failed");
+    for(int i=0;i<12;i++){
+        lighting.width=288+(i*59)%203;lighting.x=301+i*7;
+        lighting.dirty=true;frame("");
+    }
+    closePage(5);frame("");r.finish();r.pipelined=false;
     logFile<<"Independent zoom, focus, overlap, drag, scroll, resize, close and layout passed"<<std::endl;
     logFile<<"GPU and window smoke tests passed"<<std::endl;
 }

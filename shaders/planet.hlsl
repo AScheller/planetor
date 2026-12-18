@@ -704,19 +704,23 @@ float3 aerial(float3 rd,float distance,float jitter,float3 color){
         // paths and longer rays keep the original sampling density.
         float3 origin=sunProject(0).xyz;
         float3 slope=sunProject(rd*t).xyz-origin;
-        float count=t<32?8:16;
+        float refine=smoothstep(22,46,t);
+        // Interleave a second series without moving the first eight taps
+        // when a surface crosses the near sampling boundary.
+        int count=refine>0?16:8;
         [loop] for(int i=0;i<count;i++){
-            float u=(i+jitter)/count;
+            float u=((i&7)+frac(jitter+(i>=8?.5:0)))*.125;
             float s=t*u;
             float3 pos=origin+slope*u;
             int2 uv=int2((pos.xy*float2(.5,-.5)+.5)*1024);
             float d=sunDepth.Load(int3(uv,0));
-            scatter+=step(d,pos.z)*exp(-s*max(.001,above*.085))/count;
+            float weight=i>=8?.5*refine:1-.5*refine;
+            scatter+=step(d,pos.z)*exp(-s*max(.001,above*.085))*weight*.125;
         }
     }
     float toward=saturate(dot(rd,sun.xyz));
-    float3 haze=direct(sunCos)*float3(1,.79,.51)*sim.shafts*scatter*(.10+.47*pow(toward,7)+.42*pow(toward,26));
-    haze+=float3(.14,.155,.18)*sim.sky*smoothstep(-.12,.24,sunCos);
+    float3 haze=direct(sunCos)*float3(1,.82,.59)*sim.shafts*scatter*(.13+.59*pow(toward,7)+.61*pow(toward,26));
+    haze+=float3(.098,.126,.165)*sim.sky*smoothstep(-.12,.24,sunCos);
     // Integrate an exponential layer along the view ray, including grazing angles.
     float q=clamp(above*t/34,-1.7,8);
     float path=t*(abs(q)<.001?1-.5*q:(1-exp(-q))/q);

@@ -468,9 +468,27 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         entered.clear();editing=-1;
         if(show&&over(16,16,288,660)){
             bool pop=m==WM_RBUTTONDOWN||(w&MK_SHIFT);
-            int was=page;
-            bool firstTab=false;
-            for(int i=0;i<10;i++)if(over(33+i%5*52,199+i/5*33,47,30)){page=i;firstTab=true;}
+            // Resolve the tab before dispatching controls. A secondary click
+            // opens the chosen tool without changing the main page.
+            int tab=-1;
+            for(int i=0;i<10;i++)if(over(33+i%5*52,199+i/5*33,47,30))tab=i;
+            if(page==20&&over(33,615,254,21))tab=21;
+            if(over(119,585,54,30))tab=19;
+            if(over(177,585,53,30))tab=13;
+            if(over(233,585,54,30))tab=14;
+            if(over(33,28,78,30))tab=21;
+            if(over(115,28,56,30))tab=17;
+            if(over(175,28,54,30))tab=10;
+            if(over(233,28,55,30))tab=18;
+            if(cam.alt<10000&&over(114,70,25,30))tab=20;
+            if(over(144,70,69,30))tab=11;
+            if(over(217,70,70,30))tab=12;
+            if(over(177,166,53,30))tab=15;
+            if(over(233,166,54,30))tab=16;
+            if(tab>=0){
+                if(pop){ReleaseCapture();openPage(tab);return 0;}
+                page=tab;
+            }
             for(int i=0;i<8;i++){
                 int y=startY+rowH*i,id=page*8+i;
                 if(over(31,y,258,rowH)){
@@ -479,30 +497,10 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
                     else {active=id;slide();}
                 }
             }
-            int current=page;page=-1;
-            if(current==20&&over(33,615,254,21))page=21;
-            if(over(119,585,54,30))page=19;
-            if(over(177,585,53,30))page=13;
-            if(over(233,585,54,30))page=14;
-            if(over(33,28,78,30))page=21;
-            if(over(115,28,56,30))page=17;
-            if(over(175,28,54,30))page=10;
-            if(over(233,28,55,30))page=18;
-            if(cam.alt<10000&&over(114,70,25,30))page=20;
-            if(over(144,70,69,30))page=11;
-            if(over(217,70,70,30))page=12;
             if(over(33,166,142,30))editing=seedField;
             if(over(33,551,70,30))slot=slot%5+1;
             if(over(108,551,86,30))storeScene();
             if(over(199,551,88,30))restoreScene();
-
-            if(over(177,166,53,30))page=15;
-            if(over(233,166,54,30))page=16;
-            bool tab=page>=0||firstTab;
-            if(page<0)page=current;
-            if(pop&&active<0&&editing<0&&tab){
-                int selected=page;page=was;ReleaseCapture();openPage(selected);return 0;
-            }
             for(int i=0;i<5;i++)if(over(33+52*i,126,47,30)){autoPitch=true;zoom=0;jump(i+1);}
             
         }else{dragging=true;lookMode=m==WM_RBUTTONDOWN||cam.alt<1000000;}

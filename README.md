@@ -1,22 +1,103 @@
-# Planetor
+# 🌍 Planetor
+
+[![VibeCodingPraxis](https://img.shields.io/badge/Showcase-vibecodingpraxis.de-2dd4bf?style=for-the-badge)](https://vibecodingpraxis.de)
+[![KI-Servicehaus](https://img.shields.io/badge/Supported%20by-ki--servicehaus.de-1e293b?style=for-the-badge)](https://ki-servicehaus.de)
+[![License: MIT](https://img.shields.io/badge/License-MIT-7ee8c9?style=for-the-badge)](LICENSE)
+[![C++20 / DirectX 12](https://img.shields.io/badge/C%2B%2B20-DirectX%2012%20%7C%20HLSL-0f766e?style=for-the-badge)](#renderer)
+
+> **Ein Praxisprojekt von [vibecodingpraxis.de](https://vibecodingpraxis.de)** – entwickelt als reales Architektur- und Engineering-Showcase dafür, was mit strukturiertem Vibe Coding und KI-gestützter Softwareentwicklung jenseits einfacher Prototypen möglich ist.  
+> Begleitet und unterstützt von **[ki-servicehaus.de](https://ki-servicehaus.de)** (*a. scheller edv-beratung* – praxisnahe KI-Integration, KI-Agenten & Automatisierung für Unternehmen).
+
+**Planetor** ist eine eigenständige, prozedurale Welt in echter Erdgröße (**Radius 6.371 km**) für Windows x64 – komplett geschrieben in **C++20, DirectX 12 und HLSL**, **ohne Unreal Engine, Unity, Nanite oder Lumen**. Vom Orbit mit Rayleigh-Atmosphäre bis hinunter zu einzelnen 21-Vertex-Blättern mit Lichtdurchlass läuft die gesamte Simulation in Echtzeit mit **83–100 FPS** (1080p auf einer GeForce GTX 1080).
+
+---
+
+## 🎬 Demo-Video: Features & Engineering-Herausforderungen
+
+[![Planetor Demo-Video ansehen – Features & Herausforderungen](docs/planetor-demo-poster.png)](docs/planetor-demo.mp4)
+
+👉 **[Demo-Video direkt öffnen (`docs/planetor-demo.mp4`)](docs/planetor-demo.mp4)** *(ca. 60 Sek., 1280 × 720, H.264)*
+
+Das Video zeigt die 7 wichtigsten Meilensteine – jeweils mit **Feature** und der dahinterstehenden **technischen Herausforderung**:
+
+| Kapitel | Feature-Highlight | Gelöste Engineering-Herausforderung |
+| :--- | :--- | :--- |
+| **01 · Orbit bis Küste** | Prozedurale Erde (6.371 km Radius), Rayleigh-Atmosphäre, volumetrische Wolken & Ozean-Wellen | Double-Precision-Kamera & Reversed-Z-Depth verhindern Z-Fighting über 7 Größenordnungen |
+| **02 · Hydrologie & Wasserkreislauf** | Globales Fluss- & Seensystem (393.216 Zellen), 6.144-Säulen-Wasserkreislauf & Hochwasser | Priority-Flooding nahtlos über 6 Cube-Face-Grenzen & regionale Pegel-Simulation in Echtzeit |
+| **03 · Wetter & Jahreszeiten** | Regen, Schneefall, Schmelze, 4 Jahreszeiten & echte NOAA-Sonnenstandsgleichungen (23,44°) | Eine gekoppelte Welt-Uhr steuert Sonnenwinkel, Verdunstung, Schneelast & Laubfärbung |
+| **04 · Wachstum & Erosion** | 115 Jahre Waldwachstum im Zeitraffer, Wurzelkonkurrenz & 256 × 256-Sturm-Erosion | Asynchrones CPU-Catchment-Solving + GPU-Altersauswertung ohne Frame-Drops |
+| **05 · Makro & Einzelblätter** | 21-Vertex-Blattgeometrie, Blattadern, Lichtdurchlass & 2K-CC0-Materialscans (42,7 MiB) | Prozedurale L-System-Botanik + kamerafolgende 1024²-Schattenkarte auf 12 m Radius |
+| **06 · Waldflug & LOD (v12)** | 83–100 FPS auf GTX 1080 (1080p) bei 36–96 m/s Fluggeschwindigkeit & adaptiver Auflösung | 8-Phasen-Temporal-LOD-Maske reduziert Geometrie-Popping von v8 auf v12 um >95 % |
+| **07 · Live-Editor (176 Regler)** | 22 Settings-Seiten als frei verschiebbare & zoombare Fenster (100–300 %) | Gecachte Fenster-Texturen drücken UI-Redraw im Flug von 17,4 ms auf < 1 ms |
+
+---
+
+## 💡 Über das Projekt: [vibecodingpraxis.de](https://vibecodingpraxis.de) & [ki-servicehaus.de](https://ki-servicehaus.de)
+
+**Planetor** entstand im Rahmen von **[vibecodingpraxis.de](https://vibecodingpraxis.de)** als anspruchsvolles Real-World-Experiment: Wie weit kommt man mit diszipliniertem, KI-gestütztem Engineering, wenn man über 12 Iterationen (v1 bis v12) hinweg saubere Architektur, automatisierte CPU-/GPU-Tests, reproduzierbare Benchmarks und messbare Qualitätssicherung konsequent durchzieht?
+
+- 🚀 **[vibecodingpraxis.de](https://vibecodingpraxis.de)** – Im Mittelpunkt stehen reale Praxisprojekte, erprobte Architektur-Muster, Prompting- & Verifikations-Workflows sowie ehrliche Einblicke in Herausforderungen und Grenzen moderner KI-Softwareentwicklung.
+- 🏢 **[ki-servicehaus.de](https://ki-servicehaus.de)** – Dahinter steht **Andreas Scheller** (*a. scheller edv-beratung*): pragmatische KI-Beratung, KI-Agenten und Workflow-Automatisierung für den Mittelstand, Handwerk, Praxen und Kanzleien.
+
+---
+
+## ⚡ Schnellstart
+
+1. **Voraussetzungen:** Windows x64, DirectX-12-fähige GPU, Visual Studio C++ x64 Build Tools & Windows SDK.
+2. **Bauen & starten (PowerShell):**
+   ```powershell
+   .\build.cmd
+   .\Planetor.exe
+   ```
+3. **Selbsttest & Benchmarks:**
+   ```powershell
+   .\build.cmd test
+   Start-Process .\Planetor.exe -ArgumentList '--self-test' -Wait -WindowStyle Hidden
+   Get-Content .\Planetor.log
+   ```
+
+---
+
+## 📄 Lizenz
+
+Dieses Projekt steht unter der **[MIT-Lizenz](LICENSE)** (`Copyright (c) 2026 Andreas Scheller`).  
+Die enthaltenen 2K-Materialscans in `Materials/woodland.bc` stammen von [Poly Haven](https://polyhaven.com/license) und stehen unter **CC0 1.0** (Details und Quellen siehe [Materials/SOURCES.md](Materials/SOURCES.md)).
+
+---
+
+## Technical Documentation & Reference
 
 A standalone, procedural Earth-sized world for Windows x64, written in C++20 and HLSL. Run **Planetor.exe** with **shaders**, **Materials** and **Examples** beside it. The optional **cache** directory contains compiled shader bytecode. The app compiles missing shaders on startup and rebuilds the cache after a shader source change. It requires a hardware DirectX 12 adapter and writes the log and captures beside the executable.
 
 The sea-level radius is 6,371,000 metres. Continents, climate, terrain, water, cloud patterns and forest stands come from the seed. Geography is fictional. Seed 1847 opens in orbit.
 
-## Move and resize the editor
+## Independent editor windows
 
-Drag the **Planetor** title or its dotted grip to move the editor inside the render window. Drag any edge or corner to resize it. The lower right grip changes both dimensions. The controls reflow horizontally and keep their text size. Short windows scroll vertically. Press **F3** to return to the default position and dimensions while retaining the current zoom. The app keeps the panel within the viewport when the main window changes size.
+Choose a settings page and click **Open window** or press **F1**. Alternatively, right-click or Shift-click a settings tab. Try **Trees** and **Light**. Each of the 22 pages can have one floating window inside the Planetor viewport. Opening a page again brings it to the front. Settings are shared with the main editor and update the same world.
 
-Position and dimensions are stored alongside zoom in `Planetor-UI.ini`. Existing single-value zoom files still work. For a reproducible layout use `--panel 1030 50 350 508 --ui-scale 150 --width 1600`. The first pair is the top left in physical pixels, followed by width and height in unscaled units. Width starts at 320 units and can range from 288 units to the smaller of the viewport and a 960-pixel overlay texture. Height is limited to the controls' full content height. The editor is a single floating panel shared by all settings pages.
+| Interaction | Result |
+| --- | --- |
+| Drag the title or dotted grip | Move just that window |
+| Drag an edge or corner | Resize it without changing font size |
+| Ctrl + wheel over a window, or its − / + buttons | Zoom that window |
+| F2 or Ctrl + Plus / Minus | Change zoom in the focused window |
+| Click the percentage or press Ctrl + 0 | Reset zoom to 100% |
+| Wheel in a short window, drag its scroll bar, or Page Up / Page Down | Scroll through its controls |
+| Shift + wheel over a slider | Fine adjustment |
+| X or Ctrl + W | Close the focused additional window |
+| F3 | Restore the focused window's size and position, keeping zoom |
+| Ctrl + F3 | Close additional windows and reset the layout |
+| H or Tab | Hide or restore the entire interface |
 
-## Zoom the controls
+The topmost window under the pointer receives the click. Zoom ranges from 100% to 300%, limited by available width. The main editor starts at 150% or the Windows DPI scale if higher. The layout, stacking order, zoom and scroll positions are saved in `Planetor-UI.ini` beside the executable. Older layouts still load. The wheel outside the panels controls flight altitude.
 
-Use **Ctrl + mouse wheel** anywhere in the window, **Ctrl + Plus / Minus** or the **− / +** buttons in the fixed header. **F2** cycles through the zoom levels. Click the percentage or press **Ctrl + 0** to return to 100%. **H** or **Tab** shows a hidden panel.
+For a reproducible three-window capture run the following command from the installation directory. The output is `build/scene.bmp`.
 
-Planetor starts at 150% or the Windows DPI scale if higher. The panel supports 100–300% zoom, limited by window width. Text and controls render directly at the selected size. Zoom changes are saved in `Planetor-UI.ini` beside the executable and apply across scenes. For example, launch with `--ui-scale 200` to override the initial value for a session. Captures start at 100% unless overridden.
+```powershell
+.\Planetor.exe --capture --scene Examples/Grove.ini --width 1920 --leaf --ui-scale 150 --panel 20 24 318 680 --tool 2 1490 24 312 342 125 --tool 4 1390 490 336 342 150
+```
 
-When the panel is taller than the window, scroll inside it with the wheel, drag the right-hand scroll bar or use **Page Up / Page Down**. Hold **Shift** and turn the wheel over a slider for fine adjustment. Outside the panel the plain wheel still controls flight altitude.
+The `--panel x y width height` option places the main window. Repeat `--tool page x y width height zoom` for other pages. Page indices start at zero. Positions are in screen pixels inside the viewport. Dimensions are unscaled units and zoom is a percentage. A panel spans at least 288 units and at most 960 physical pixels horizontally. The height is capped at its content height. Captures start with the main panel at 100% unless overridden.
 
 ## Explore
 
@@ -212,6 +293,33 @@ Get-Content .\Planetor.log
 ```
 
 The benchmark takes five warm-up frames per route. It measures the flight update, interface and scene preparation, command submission and GPU completion, without presentation or file readback. The GPU stage columns are milliseconds, with tile baking and uploads included in the shadow interval. Display sync, changing views, first-time shader compilation and background load can affect interactive performance. Frame exports use a fixed time step and do not measure throughput.
+
+### Forest rendering and frame times in version 12
+
+Grass, shrub and tree detail changes use a coverage mask across eight temporal phases. The detailed shoots keep their physical length. Near and distant crown representations share prevailing growth direction, tilt and branch deformation. The overlap widens with camera movement. The main and local shadow maps keep their coverage pattern fixed to avoid a flashing shadow under a stationary sun.
+
+A half-float in the material buffer stores direct exposure and sky aperture separately for foliage. The lighting pass combines these with green bounce, transmission and a soft reflection on exposed shoots. Close leaves have vein relief. Ground moisture now breaks up the uniformity of the scanned litter and bark weathers at raised edges. The renderer averages four blocker separations to set the sun shadow filter radius. The air scattering pass blends a second set of samples over 22–46 metres to avoid switching all its sample locations in one frame.
+
+Each extra window uses a cached image and its own GPU buffer. Moving one changes its placement without re-rasterizing its contents. The final pass draws these windows at output resolution after temporal filtering. The GPU smoke test exercises overlap, input focus, resizing, scroll position, closing, restoring a layout and pipelined redraws.
+
+Run `tests/transition.ps1` from the project directory for a fixed-camera test in Grove. The script moves one boundary in four 25 cm steps at 1280 × 720. It counts pixels with a change of at least 24 in any 8-bit RGB channel. The largest count for the fine geometry boundary fell from 100 in v11 to 18 in v12. The largest count for the branch boundary fell from 40 to 27. This measures a specific pose. Some foliage shimmer and silhouette changes remain, particularly on rapid turns. Mean frame-to-frame channel change in the stationary GPU test rose from 0.816 to 0.928 on the 0–255 scale.
+
+The following measurements used a GeForce GTX 1080 with a 1920 × 1080 output, the main editor at 150%, Trees at 125% and Light at 150%. Each route ran for 240 measured frames after warm-up. The adaptive mode is the default in interactive flight.
+
+| Forward travel | Native FPS | Native P99 | Native max | Adaptive FPS, two runs | Slowest adaptive frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 36 m/s | 93.86 | 12.24 ms | 12.65 ms | 99.11 / 95.29 | 13.23 ms |
+| 64 m/s | 83.66 | 13.79 ms | 18.21 ms | 97.75 / 99.76 | 12.79 ms |
+| 96 m/s | 91.07 | 12.45 ms | 13.34 ms | 96.28 / 99.43 | 12.25 ms |
+
+One of 720 native flight frames exceeded 16.67 ms. All 1,440 adaptive flight frames and 720 adaptive close-up frames stayed within that budget. Per-route average linear render scale for adaptive flight ranged from 89.98% to 100%. The close-ups averaged 95.44–149.69 FPS. Individual frame times on a live desktop can differ. The measurements exclude monitor presentation and scene startup.
+
+```powershell
+Start-Process .\Planetor.exe -ArgumentList '--benchmark --fast --adaptive --width 1920 --samples 240 --ui-scale 150 --panel 20 24 318 680 --tool 2 1490 24 312 342 125 --tool 4 1390 490 336 342 150' -Wait -WindowStyle Hidden
+Get-Content .\Planetor.log
+```
+
+Omit `--adaptive` for native resolution. Replace `--fast` with `--leaves` for close-ups. The logs are in `Benchmarks/v12-*.log`.
 
 ### Rendering and flight in version 11
 

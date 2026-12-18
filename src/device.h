@@ -577,7 +577,7 @@ struct Renderer {
         auto j=jitter[historyFrames%8];
         float travelTarget=smoothstep(.15f,.95f,float(motion.len()));
         travelBlend=historyFrames?travelBlend+(travelTarget-travelBlend)*(travelTarget>travelBlend?.28f:.07f):0;
-        float overlap=world.lodBlend*(1+.35f*travelBlend);
+        float overlap=std::min(.65f,world.lodBlend*(1.32f+.30f*travelBlend));
         uniforms[0]=pack(previous.forward,lastTan);
         uniforms[1]=pack(previous.right,aspect);
         uniforms[2]=pack(previous.top);
