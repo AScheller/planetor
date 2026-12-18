@@ -48,6 +48,46 @@ int page=0,slot=1,editing=-1;
 std::string entered,notice;
 ULONGLONG noticeUntil=0;
 void notify(const std::string& msg){notice=msg;noticeUntil=GetTickCount64()+2400;}
+std::vector<Simulation> undoStack,redoStack;
+void pushUndo(){
+    Simulation snap=world;
+    if(!undoStack.empty()&&memcmp(&undoStack.back(),&snap,sizeof(snap))==0)return;
+    if(undoStack.size()>=64)undoStack.erase(undoStack.begin());
+    undoStack.push_back(snap);
+    redoStack.clear();
+}
+bool applySimulationSnapshot(const Simulation& snap){
+    static_cast<Simulation&>(world)=snap;
+    refreshForest=true;
+    cam.update();
+    redraw=true;
+    return true;
+}
+bool undoEdit(){
+    if(undoStack.empty()){notify("Nothing to undo");return false;}
+    if(redoStack.size()>=64)redoStack.erase(redoStack.begin());
+    redoStack.push_back(static_cast<const Simulation&>(world));
+    auto snap=undoStack.back();undoStack.pop_back();
+    applySimulationSnapshot(snap);
+    notify("Undo");
+    return true;
+}
+bool redoEdit(){
+    if(redoStack.empty()){notify("Nothing to redo");return false;}
+    if(undoStack.size()>=64)undoStack.erase(undoStack.begin());
+    undoStack.push_back(static_cast<const Simulation&>(world));
+    auto snap=redoStack.back();redoStack.pop_back();
+    applySimulationSnapshot(snap);
+    notify("Redo");
+    return true;
+}
+void resetPage(int targetPage){
+    if(targetPage<0||targetPage>=toolCount)return;
+    pushUndo();
+    Simulation defaults{};
+    for(int i=0;i<8;i++)sliders[targetPage*8+i].set(defaults.*(sliders[targetPage*8+i].member));
+    notify(std::string("Reset ")+panels[targetPage]);
+}
 std::string fileName(){return "Planetor-"+std::to_string(slot)+".ini";}
 bool saveScene(const std::string& path){
     std::ofstream out(path);
@@ -141,7 +181,7 @@ void editKey(WPARAM key){
             world.seed=uint32_t(clamp(f,0.,4294967295.));
             generate(world.seed);refreshForest=true;noiseChanged=true;
             jump(std::max(1,preset));zoom=0;
-        }else sliders[editing].set(float(f));
+        }else{pushUndo();sliders[editing].set(float(f));}
         editing=-1;return;
     }
     if(entered.size()>=10)return;

@@ -36,6 +36,7 @@ void button(int x,int y,int w,const char* s,bool picked=false){
 }
 #include "editor.h"
 #include "windows_ui.h"
+#include "quick_ui.h"
 const char* leafScenes[]={"LeafLight","FernBank","Approach"};
 bool leafScene(int id){
     mapMode=0;page=21;
@@ -54,6 +55,7 @@ bool weatherScene(int id){
 const char* views[]={"Orbit","Limb","Alpine","Forest","Dusk"};
 void paint(){
     paintDetached();
+    quickUI.paint();
     static ULONGLONG next=0;
     static bool visible=false;
     static int lastPreset=-1,oldW=0,oldH=0;
@@ -203,7 +205,7 @@ void paint(){
         label(33,637,buf,soft,2);
     }else{
         label(33,614,editing>=0?"Enter apply    Esc cancel":"Click value to type   Right-click reset",soft,2);
-        label(33,637,paused?"Paused    Space to resume":"F4 Leaves   F11 Macro   F10 Year   Z Map",soft,2);
+        label(33,637,paused?"Paused    Space to resume":"Ctrl+F Search   Ctrl+E Scenes   ? Help",soft,2);
     }
     }
     bodyLayout=false;RestoreDC(canvas,body);
@@ -262,19 +264,27 @@ struct FlightStep{
 void fly(float dt,float motionDt){
     advance(dt);
     fps=fps==0?1/std::max(.001f,dt):fps*.93f+.07f/std::max(.001f,dt);
-    if(GetForegroundWindow()!=window||editing>=0||panelDrag.edges||grab.id)return;
+    if(GetForegroundWindow()!=window||editing>=0||panelDrag.edges||grab.id||quickUI.active())return;
     dt=motionDt;
     auto held=[](int k){return int((GetAsyncKeyState(k)&0x8000)!=0);};
     double dist=std::max(0.,cam.alt-cam.ground);
     double move=dt*(8+dist*.68)*world.speed*(held(VK_SHIFT)?4:held(VK_CONTROL)?.18:1.);
-    double strafe=held('D')-held('A'),forward=held('W')-held('S'),lift=held('E')-held('Q');
-    if(strafe||forward||lift||abs(zoom)>.0001){
+    double targetStrafe=held('D')-held('A'),targetForward=held('W')-held('S'),targetLift=held('E')-held('Q');
+    static double smoothStrafe=0,smoothForward=0,smoothLift=0;
+    double blend=1.-exp(-dt*13.);
+    smoothStrafe+=(targetStrafe-smoothStrafe)*blend;
+    smoothForward+=(targetForward-smoothForward)*blend;
+    smoothLift+=(targetLift-smoothLift)*blend;
+    if(abs(smoothStrafe)<1e-3&&!targetStrafe)smoothStrafe=0;
+    if(abs(smoothForward)<1e-3&&!targetForward)smoothForward=0;
+    if(abs(smoothLift)<1e-3&&!targetLift)smoothLift=0;
+    if(smoothStrafe||smoothForward||smoothLift||abs(zoom)>.0001){
         preset=0;
-        cam.travel(strafe*move,forward*move);
+        cam.travel(smoothStrafe*move,smoothForward*move);
         double dz=zoom*(1-exp(-dt*12));
         zoom-=dz;
-        cam.alt+=lift*move+(dist+5)*(exp(-dz)-1);
-        if(autoPitch&&(lift||abs(dz)>1e-6)){
+        cam.alt+=smoothLift*move+(dist+5)*(exp(-dz)-1);
+        if(autoPitch&&(smoothLift||abs(dz)>1e-6)){
             double t=clamp((log10(std::max(1.,cam.alt-cam.ground))-2.3)/4.3,0.,1.);
             cam.pitch=5+85*t*t;
         }
@@ -304,14 +314,29 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
     case WM_CLOSE:running=false;return 0;
     case WM_ERASEBKGND:return 1;
     case WM_GETMINMAXINFO:((MINMAXINFO*)l)->ptMinTrackSize={680,470};return 0;
-    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        if(w==VK_RETURN&&(l&(1<<29))){toggleFullscreen();return 0;}
+        break;
+    case WM_CHAR:
+        if(quickUI.handleChar(w)){redraw=true;return 0;}
+        break;
+    case WM_KEYDOWN:{
+        bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
+        bool shift=(GetKeyState(VK_SHIFT)&0x8000)!=0;
         if(grab.id||panelDrag.edges)return 0;
+        if(quickUI.handleKey(w,ctrl,shift)){redraw=true;return 0;}
+        if(ctrl&&w=='F'){stopTour();quickUI.open(QuickMode::Search);return 0;}
+        if(ctrl&&w=='E'){stopTour();quickUI.open(QuickMode::Examples);return 0;}
+        if((ctrl&&w=='H')||(w==VK_OEM_2&&editing<0)){stopTour();quickUI.open(QuickMode::Help);return 0;}
+        if(ctrl&&w=='Z'&&editing<0){stopTour();undoEdit();return 0;}
+        if(ctrl&&w=='Y'&&editing<0){stopTour();redoEdit();return 0;}
+        if(ctrl&&shift&&w=='R'&&editing<0){stopTour();resetPage(layerOrder.back()?layerOrder.back()-1:page);return 0;}
         if(w==VK_F1){stopTour();openPage(page);return 0;}
-        if(w==VK_F3&&(GetKeyState(VK_CONTROL)&0x8000)){
+        if(w==VK_F3&&ctrl){
             stopTour();layerOrder={0};detached={};show=true;editing=-1;
             dock={};uiScroll=0;dock.fit();savePanels();return 0;
         }
-        if(toolKey(layerOrder.back(),w,(GetKeyState(VK_CONTROL)&0x8000)!=0))return 0;
+        if(toolKey(layerOrder.back(),w,ctrl))return 0;
         if(w==VK_F3){
             stopTour();ReleaseCapture();dock={};dock.fit();dock.save();uiScroll=0;
             uiPointer(mouseX,mouseY);show=true;return 0;
@@ -407,12 +432,14 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         if(w>='6'&&w<='8'){page=w=='8'?14:13;zoom=0;autoPitch=false;jump(int(w-'0'));}
         if(w>='1'&&w<='5'){zoom=0;autoPitch=true;jump(int(w-'0'));}
         return 0;
+    }
     case WM_MOUSEWHEEL:{
         if(panelDrag.edges||grab.id)return 0;
         stopTour();
+        float steps=GET_WHEEL_DELTA_WPARAM(w)/120.f;
+        if(quickUI.handleWheel(steps))return 0;
         POINT point{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&point);
         uiPointer(point.x,point.y);
-        float steps=GET_WHEEL_DELTA_WPARAM(w)/120.f;
         int id=topAt(point.x,point.y);
         if(id>0){toolWheel(id,point.x,point.y,int(w),steps);return 0;}
         if(w&MK_CONTROL){
@@ -426,6 +453,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
                 uiScroll=clamp(uiScroll-int(round(steps*52)),0,maxScroll());
                 uiPointer(point.x,point.y);
             }else if(over(31,startY,258,rowH*8)){
+                pushUndo();
                 auto& s=sliders[page*8+(my-startY)/rowH];
                 s.set(s.value()+(s.hi-s.lo)*steps*(w&MK_SHIFT?.001f:.01f));
             }
@@ -436,6 +464,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
     case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:
         stopTour();uiPointer(GET_X_LPARAM(l),GET_Y_LPARAM(l));
         if(grab.id||panelDrag.edges)return 0;
+        if(quickUI.handleMouseDown(mouseX,mouseY,m==WM_RBUTTONDOWN,(w&MK_SHIFT)!=0))return 0;
         if(int id=topAt(mouseX,mouseY);id>0){
             toolDown(id,mouseX,mouseY,m==WM_RBUTTONDOWN);return 0;
         }else if(!id)raisePanel(0);
@@ -492,9 +521,9 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
             for(int i=0;i<8;i++){
                 int y=startY+rowH*i,id=page*8+i;
                 if(over(31,y,258,rowH)){
-                    if(m==WM_RBUTTONDOWN)sliders[id].set(Simulation{}.*(sliders[id].member));
+                    if(m==WM_RBUTTONDOWN){pushUndo();sliders[id].set(Simulation{}.*(sliders[id].member));}
                     else if(my<y+19&&mx>=173)editing=id;
-                    else {active=id;slide();}
+                    else {pushUndo();active=id;slide();}
                 }
             }
             if(over(33,166,142,30))editing=seedField;
@@ -507,6 +536,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         return 0;
     case WM_MOUSEMOVE:{
         int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l),dx=x-mouseX,dy=y-mouseY;
+        if(quickUI.handleMouseMove(x,y))return 0;
         if(grab.id){toolMove(x,y);return 0;}
         if(panelDrag.edges){panelDrag.update(x,y);return 0;}
         if(scrollGrab>=0){

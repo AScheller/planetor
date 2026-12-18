@@ -1,0 +1,21 @@
+name: Build & Test (Windows x64)
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Planetor.exe (C++20 / DirectX 12)
+        shell: cmd
+        run: build.cmd
+
+      - name: Run CPU world & simulation unit tests
+        shell: cmd
+        run: build.cmd test

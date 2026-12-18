@@ -50,6 +50,11 @@ int main(){
         }
     }
     assert(maxDepth>=19);
+    // Extreme quality/FOV must back off gracefully without exceeding maxPatches.
+    world.quality=12.f;world.fov=110.f;cam={24,19,2200,0,2};cam.update();
+    selectTerrain(false);
+    assert(!patches.empty()&&patches.size()<=maxPatches);
+    world=Settings{};
     cam={0,0,10,0,0};cam.update();
     cam.travel(1000,0);cam.update();
     assert(abs(cam.lon*rad*(R+cam.alt)-1000)<1.);

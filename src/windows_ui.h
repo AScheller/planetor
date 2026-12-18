@@ -204,8 +204,9 @@ void toolDown(int id,int sx,int sy,bool reset){
         int row=y+p.scroll-55;
         if(row<0||row>=280||x<11||right<16)return;
         int k=(id-1)*8+row/35;
-        if(reset){sliders[k].set(Simulation{}.*(sliders[k].member));return;}
+        if(reset){pushUndo();sliders[k].set(Simulation{}.*(sliders[k].member));return;}
         if(row%35<19&&right<125){editing=k;return;}
+        pushUndo();
         mode=ToolCapture::SliderDrag;active=k;
     }
     grab={id,mode,sx,sy,p.x,p.y,p.px(p.w()),p.px(p.h()),offset};
@@ -244,6 +245,7 @@ void toolWheel(int id,int sx,int sy,int flags,float steps){
     }else{
         int y=p.units(sy-p.y),row=y+p.scroll-55;
         if(y>=48&&row>=0&&row<280&&sx<p.x+p.px(p.w()-14)){
+            pushUndo();
             auto& s=sliders[(id-1)*8+row/35];
             s.set(s.value()+(s.hi-s.lo)*steps*(flags&MK_SHIFT?.001f:.01f));
         }

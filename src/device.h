@@ -11,6 +11,8 @@
 #include <chrono>
 #include <filesystem>
 #include <cstring>
+#include <unordered_map>
+#include <mutex>
 #include "world.h"
 #include "residency.h"
 #include "bough.h"
@@ -28,6 +30,7 @@ struct ToolImage{
     std::vector<DWORD> rgb;
 };
 std::array<ToolImage,toolCount> toolImages;
+ToolImage modalImage;
 std::vector<int> layerOrder{0}; // zero = main editor, other IDs = page + 1
 int uiLeft=0,uiTop=0;
 UINT uiRevision=0,uiRight=0,uiBase=0;
@@ -63,6 +66,7 @@ struct Renderer {
         UINT revision=0;
     };
     std::array<CachedPanel,toolCount> toolCache;
+    CachedPanel modalCache;
     std::vector<Res> retiredPanels;
     // Two 34 x 34 fields per face, including one texel of seam padding.
     static constexpr int atlasW=80,atlasH=204;
@@ -253,7 +257,7 @@ struct Renderer {
             D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         device->CreateRenderTargetView(skyVolume.Get(),nullptr,handle(rtvs.Get(),6));
         device->CreateShaderResourceView(skyVolume.Get(),nullptr,handle(srvs.Get(),8));
-        lit=create(D3D12_RESOURCE_DIMENSION_TEXTURE2D,W,H,1,rgba,
+        lit=create(D3D12_RESOURCE_DIMENSION_TEXTURE2D,W,H,1,DXGI_FORMAT_R11G11B10_FLOAT,
             D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         device->CreateRenderTargetView(lit.Get(),nullptr,handle(rtvs.Get(),3));
         device->CreateShaderResourceView(lit.Get(),nullptr,handle(srvs.Get(),4));
@@ -285,17 +289,41 @@ struct Renderer {
         }
         return h;
     }
+    std::unordered_map<std::string,ComPtr<ID3DBlob>> shaderBlobs;
+    std::mutex shaderMutex;
     ComPtr<ID3DBlob> compile(const char* entry,const char* profile){
+        std::string id=std::string(entry)+"@"+profile;
+        {
+            std::lock_guard<std::mutex> lock(shaderMutex);
+            if(auto it=shaderBlobs.find(id);it!=shaderBlobs.end())return it->second;
+        }
         ComPtr<ID3DBlob> blob,error;
         static const auto key=shaderKey();
         std::error_code ec;
         std::filesystem::create_directories("cache",ec);
         auto path=std::filesystem::path("cache")/(std::string(entry)+"-"+std::to_string(key)+".cso");
-        if(SUCCEEDED(D3DReadFileToBlob(path.c_str(),&blob)))return blob;
-        HRESULT hr=D3DCompileFromFile(L"shaders/planet.hlsl",nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,
-            entry,profile,D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blob,&error);
-        if(FAILED(hr)&&error)throw std::runtime_error((char*)error->GetBufferPointer());
-        DX(hr);D3DWriteBlobToFile(blob.Get(),path.c_str(),TRUE);return blob;
+        if(FAILED(D3DReadFileToBlob(path.c_str(),&blob))){
+            HRESULT hr=D3DCompileFromFile(L"shaders/planet.hlsl",nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,
+                entry,profile,D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blob,&error);
+            if(FAILED(hr)&&error)throw std::runtime_error((char*)error->GetBufferPointer());
+            DX(hr);D3DWriteBlobToFile(blob.Get(),path.c_str(),TRUE);
+        }
+        std::lock_guard<std::mutex> lock(shaderMutex);
+        return shaderBlobs[id]=blob;
+    }
+    void warmShaders(){
+        static const std::pair<const char*,const char*> list[]={
+            {"bakeCS","cs_5_1"},{"screenVS","vs_5_1"},{"panelPS","ps_5_1"},{"rainVS","vs_5_1"},{"rainPS","ps_5_1"},
+            {"volumePS","ps_5_1"},{"terrainShadowVS","vs_5_1"},{"leafShadowVS","vs_5_1"},{"forestShadowVS","vs_5_1"},
+            {"shadowPS","ps_5_1"},{"terrainVS","vs_5_1"},{"terrainPS","ps_5_1"},{"forestVS","vs_5_1"},{"materialPS","ps_5_1"},
+            {"composePS","ps_5_1"},{"resolvePS","ps_5_1"}
+        };
+        shaderKey();
+        std::vector<std::future<void>> jobs;
+        jobs.reserve(std::size(list));
+        for(auto [entry,profile]:list)
+            jobs.push_back(std::async(std::launch::async,[this,entry,profile](){compile(entry,profile);}));
+        for(auto& job:jobs)job.get();
     }
     PSO pipeline(const char* vs,bool scene,bool final=false,int shadow=0,bool volume=false,bool panels=false){
         auto v=compile(vs,"vs_5_1");
@@ -322,7 +350,8 @@ struct Renderer {
         desc.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         desc.NumRenderTargets=shadow?0:final?2:1;
         if(final)desc.RTVFormats[1]=DXGI_FORMAT_R16G16B16A16_FLOAT;
-        desc.RTVFormats[0]=shadow?DXGI_FORMAT_UNKNOWN:(volume||scene)?DXGI_FORMAT_R16G16B16A16_FLOAT:rgba;
+        bool isCompose=!shadow&&!scene&&!final&&!volume&&!panels&&!falling;
+        desc.RTVFormats[0]=shadow?DXGI_FORMAT_UNKNOWN:(volume||scene)?DXGI_FORMAT_R16G16B16A16_FLOAT:isCompose?DXGI_FORMAT_R11G11B10_FLOAT:rgba;
         desc.DSVFormat=scene?DXGI_FORMAT_D32_FLOAT:DXGI_FORMAT_UNKNOWN;
         desc.SampleDesc.Count=1;
         PSO result;DX(device->CreateGraphicsPipelineState(&desc,IID_PPV_ARGS(&result)));return result;
@@ -330,7 +359,18 @@ struct Renderer {
     void init(){
         ComPtr<IDXGIFactory4> factory;DX(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
         ComPtr<IDXGIAdapter1> adapter;
-        for(UINT i=0;factory->EnumAdapters1(i,&adapter)==S_OK;i++){
+        ComPtr<IDXGIFactory6> factory6;
+        if(SUCCEEDED(factory.As(&factory6))){
+            for(UINT i=0;factory6->EnumAdapterByGpuPreference(i,DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,IID_PPV_ARGS(&adapter))==S_OK;i++){
+                DXGI_ADAPTER_DESC1 desc{};adapter->GetDesc1(&desc);
+                if(!(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)&&
+                    SUCCEEDED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)))){
+                    gpu=desc.Description;break;
+                }
+                adapter.Reset();
+            }
+        }
+        if(!device)for(UINT i=0;factory->EnumAdapters1(i,&adapter)==S_OK;i++){
             DXGI_ADAPTER_DESC1 desc{};adapter->GetDesc1(&desc);
             if(!(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)&&
                 SUCCEEDED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)))){
@@ -431,6 +471,7 @@ struct Renderer {
         ComPtr<ID3DBlob> sig,err;
         DX(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));
         DX(device->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&root)));
+        warmShaders();
         auto cs=compile("bakeCS","cs_5_1");
         D3D12_COMPUTE_PIPELINE_STATE_DESC bakeDesc{};
         bakeDesc.pRootSignature=root.Get();
@@ -514,41 +555,52 @@ struct Renderer {
             for(auto& stagingBuffer:cache.staging)retiredPanels.push_back(std::move(stagingBuffer));
             cache.revision=0;
         }
-        if(!uiBase)return;
+        if(!modalImage.w&&modalCache.gpu){
+            retiredPanels.push_back(std::move(modalCache.gpu));
+            for(auto& stagingBuffer:modalCache.staging)retiredPanels.push_back(std::move(stagingBuffer));
+            modalCache.revision=0;
+        }
+        if(!uiBase&&!modalImage.w)return;
         cmd->SetPipelineState(panelPSO.Get());
-        for(int id:layerOrder){
-            int x=uiLeft,y=uiTop,w=uiRight,h=uiBase;
-            auto address=upload->GetGPUVirtualAddress();
-            if(id){
-                const auto& src=toolImages[id-1];
-                auto& slot=toolCache[id-1];
-                x=src.x;y=src.y;w=src.w;h=src.h;
-                if(!w||!h)continue;
-                if(slot.revision!=src.revision){
-                    UINT64 bytes=UINT64(w)*h*4;
-                    UINT64 capacity=(bytes+262143)&~UINT64(262143);
-                    auto& panelUpload=slot.staging[serial&1];
-                    if(!panelUpload||panelUpload->GetDesc().Width<bytes)panelUpload=buffer(capacity);
-                    void* data;DX(panelUpload->Map(0,nullptr,&data));
-                    memcpy(data,src.rgb.data(),bytes);panelUpload->Unmap(0,nullptr);
-                    if(!slot.gpu||slot.gpu->GetDesc().Width<bytes){
-                        if(slot.gpu)retiredPanels.push_back(std::move(slot.gpu));
-                        slot.gpu=create(D3D12_RESOURCE_DIMENSION_BUFFER,capacity,1,1,DXGI_FORMAT_UNKNOWN,
-                                        D3D12_RESOURCE_FLAG_NONE,D3D12_RESOURCE_STATE_COPY_DEST);
-                    }else barrier(slot.gpu.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
-                    cmd->CopyBufferRegion(slot.gpu.Get(),0,panelUpload.Get(),0,bytes);
-                    barrier(slot.gpu.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                    slot.revision=src.revision;
-                }
-                address=slot.gpu->GetGPUVirtualAddress();
+        auto drawCached=[&](const ToolImage& src,CachedPanel& slot){
+            if(!src.w||!src.h)return;
+            if(slot.revision!=src.revision){
+                UINT64 bytes=UINT64(src.w)*src.h*4;
+                UINT64 capacity=(bytes+262143)&~UINT64(262143);
+                auto& panelUpload=slot.staging[serial&1];
+                if(!panelUpload||panelUpload->GetDesc().Width<bytes)panelUpload=buffer(capacity);
+                void* data;DX(panelUpload->Map(0,nullptr,&data));
+                memcpy(data,src.rgb.data(),bytes);panelUpload->Unmap(0,nullptr);
+                if(!slot.gpu||slot.gpu->GetDesc().Width<bytes){
+                    if(slot.gpu)retiredPanels.push_back(std::move(slot.gpu));
+                    slot.gpu=create(D3D12_RESOURCE_DIMENSION_BUFFER,capacity,1,1,DXGI_FORMAT_UNKNOWN,
+                                    D3D12_RESOURCE_FLAG_NONE,D3D12_RESOURCE_STATE_COPY_DEST);
+                }else barrier(slot.gpu.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
+                cmd->CopyBufferRegion(slot.gpu.Get(),0,panelUpload.Get(),0,bytes);
+                barrier(slot.gpu.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                slot.revision=src.revision;
             }
+            D3D12_RECT clip{src.x,src.y,src.x+src.w,src.y+src.h};
+            cmd->RSSetScissorRects(1,&clip);
+            float4 bounds{float(src.x),float(src.y),float(src.w),float(src.h)};
+            cmd->SetGraphicsRoot32BitConstants(0,4,&bounds,0);
+            cmd->SetGraphicsRootShaderResourceView(11,slot.gpu->GetGPUVirtualAddress());
+            cmd->DrawInstanced(3,1,0,0);
+        };
+        if(uiBase)for(int id:layerOrder){
+            if(id){
+                drawCached(toolImages[id-1],toolCache[id-1]);
+                continue;
+            }
+            int x=uiLeft,y=uiTop,w=uiRight,h=uiBase;
             D3D12_RECT clip{x,y,x+w,y+h};
             cmd->RSSetScissorRects(1,&clip);
-            float4 bounds{float(x),float(y),float(w),id?float(h):0.f};
+            float4 bounds{float(x),float(y),float(w),0.f};
             cmd->SetGraphicsRoot32BitConstants(0,4,&bounds,0);
-            cmd->SetGraphicsRootShaderResourceView(11,address);
+            cmd->SetGraphicsRootShaderResourceView(11,upload->GetGPUVirtualAddress());
             cmd->DrawInstanced(3,1,0,0);
         }
+        if(modalImage.w)drawCached(modalImage,modalCache);
     }
     void draw(float time,const void* ui,const std::string& capture="",bool present=true){
         prepareFrame();

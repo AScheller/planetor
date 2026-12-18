@@ -225,5 +225,25 @@ void smokeTest(Renderer& r){
     }
     closePage(5);frame("");r.finish();r.pipelined=false;
     logFile<<"Independent zoom, focus, overlap, drag, scroll, resize, close and layout passed"<<std::endl;
+    // v13 checks: undo/redo, page reset, parameter search, examples browser, help overlay.
+    page=0;pushUndo();float oldSea=world.sea;sliders[0].set(.35f);
+    require(abs(world.sea-.35f)<.001f,"Slider edit before undo failed");
+    require(undoEdit()&&abs(world.sea-oldSea)<.001f,"Undo failed");
+    require(redoEdit()&&abs(world.sea-.35f)<.001f,"Redo failed");
+    resetPage(0);require(abs(world.sea-Settings{}.sea)<.001f,"Reset page failed");
+    quickUI.open(QuickMode::Search);
+    for(char ch:std::string("snow"))quickUI.handleChar(ch);
+    require(quickUI.active()&&!quickUI.matches.empty(),"Parameter search failed");
+    frame("build/v13-search.bmp");
+    quickUI.activateItem(0,false);
+    require(!quickUI.active()&&page==quickUI.matches[0]/8,"Search jump failed");
+    quickUI.open(QuickMode::Examples);
+    require(quickUI.active()&&quickUI.exampleNames.size()>=20,"Examples browser failed");
+    frame("build/v13-examples.bmp");
+    quickUI.open(QuickMode::Help);
+    require(quickUI.active()&&quickUI.mode==QuickMode::Help,"Help overlay failed");
+    frame("build/v13-help.bmp");
+    quickUI.close();require(!quickUI.active()&&modalImage.w==0,"Overlay close failed");
+    logFile<<"v13 undo/redo, search, examples browser and help overlay passed"<<std::endl;
     logFile<<"GPU and window smoke tests passed"<<std::endl;
 }

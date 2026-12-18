@@ -111,7 +111,8 @@ std::vector<Tree> trees,groundCover;
 constexpr size_t maxPatches=16384;
 double fovTan=.41421356, aspect=16./9.;
 int deepest=0;
-void tile(V p,V u,V v,int depth) {
+void tile(V p,V u,V v,int depth,double lodScale) {
+    if(patches.size()>=maxPatches)return;
     double inv=1/p.len(),w=u.len()*inv*R;
     V n=p*inv,offset=(n-cam.up)*R;
     double bound=1.9*w+9300;
@@ -143,8 +144,8 @@ void tile(V p,V u,V v,int depth) {
         }
     }
     double d=hypot(offset.len(),cam.alt-cam.ground);
-    if((depth<3 || w>std::max(6.,d*.155/world.quality)) && depth<21) {
-        for(int i:{-1,1})for(int j:{-1,1})tile(p+u*(.5*i)+v*(.5*j),u*.5,v*.5,depth+1);
+    if((depth<3 || w>std::max(6.,d*.155/lodScale)) && depth<21 && patches.size()+4<=maxPatches) {
+        for(int i:{-1,1})for(int j:{-1,1})tile(p+u*(.5*i)+v*(.5*j),u*.5,v*.5,depth+1,lodScale);
         return;
     }
     deepest=std::max(depth,deepest);
@@ -167,10 +168,15 @@ void selectTerrain(bool simulate=true){
         }
     }
     fovTan=tan(rad*world.fov*.5);
-    patches.clear();deepest=0;
     V x{1,0,0},y{0,1,0},z{0,0,1};
-    for(double s:{-1.,1.}){
-        tile(x*s,y,z*s,0);tile(y*s,z,x*s,0);tile(z*s,x,y*s,0);
+    double lodScale=std::max(.05,double(world.quality));
+    for(int attempt=0;attempt<6;attempt++){
+        patches.clear();deepest=0;
+        for(double s:{-1.,1.}){
+            tile(x*s,y,z*s,0,lodScale);tile(y*s,z,x*s,0,lodScale);tile(z*s,x,y*s,0,lodScale);
+        }
+        if(patches.size()<maxPatches-16)break;
+        lodScale*=.72;
     }
     // Near-first submission lets early depth reject shaded mountain slopes.
     auto distanceSquared=[](const Patch& t){
@@ -179,7 +185,6 @@ void selectTerrain(bool simulate=true){
     std::sort(patches.begin(),patches.end(),[&](const Patch& a,const Patch& b){
         return distanceSquared(a)<distanceSquared(b);
     });
-    if(patches.size()>maxPatches)throw std::runtime_error("Terrain allocation exceeded");
 }
 // Extra ring of vertices folds down along the four edges, covering LOD transitions.
 std::vector<uint16_t> indices(){

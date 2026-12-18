@@ -2,6 +2,7 @@
 
 [![VibeCodingPraxis](https://img.shields.io/badge/Showcase-vibecodingpraxis.de-2dd4bf?style=for-the-badge)](https://vibecodingpraxis.de)
 [![KI-Servicehaus](https://img.shields.io/badge/Supported%20by-ki--servicehaus.de-1e293b?style=for-the-badge)](https://ki-servicehaus.de)
+[![Build & Test](https://img.shields.io/github/actions/workflow/status/AScheller/planetor/ci.yml?style=for-the-badge&label=CI%20Build%20%26%20Tests)](https://github.com/AScheller/planetor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-7ee8c9?style=for-the-badge)](LICENSE)
 [![C++20 / DirectX 12](https://img.shields.io/badge/C%2B%2B20-DirectX%2012%20%7C%20HLSL-0f766e?style=for-the-badge)](#renderer)
 
@@ -41,10 +42,14 @@ Das Video zeigt die 7 wichtigsten Meilensteine – jeweils mit **Feature** und d
 
 ---
 
-## ⚡ Schnellstart
+## ⚡ Schnellstart & Download
 
+### Option A: Fertige Windows-Version herunterladen (ohne Compiler)
+👉 **[Neuestes Release (`v13`) auf GitHub herunterladen](https://github.com/AScheller/planetor/releases/latest)** – ZIP entpacken und `Planetor.exe` direkt starten (Windows x64 mit DirectX-12-GPU).
+
+### Option B: Selbst bauen (PowerShell)
 1. **Voraussetzungen:** Windows x64, DirectX-12-fähige GPU, Visual Studio C++ x64 Build Tools & Windows SDK.
-2. **Bauen & starten (PowerShell):**
+2. **Bauen & starten:**
    ```powershell
    .\build.cmd
    .\Planetor.exe
@@ -55,6 +60,14 @@ Das Video zeigt die 7 wichtigsten Meilensteine – jeweils mit **Feature** und d
    Start-Process .\Planetor.exe -ArgumentList '--self-test' -Wait -WindowStyle Hidden
    Get-Content .\Planetor.log
    ```
+
+### Neu in Version 13 (Usability, DX12 & Stabilität)
+- **`Ctrl + F` – Parameter-Suche:** Durchsucht alle 176 Regler über 22 Seiten live und springt per Klick/Enter direkt zur passenden Seite (`Shift+Klick` öffnet als schwebendes Fenster).
+- **`Ctrl + E` – Examples-Browser:** Klickbare Übersicht aller 28 Szenen aus `Examples/` statt blindem Durchschalten per F-Tasten.
+- **`?` / `Ctrl + H` – Shortcut-Hilfe:** Zweispaltige In-App-Übersicht aller Flug-, Editor- und v13-Tastenkürzel.
+- **`Ctrl + Z` / `Ctrl + Y` & `Ctrl + Shift + R`:** 64-stufiges Undo/Redo für Parameteränderungen sowie Ein-Klick-Reset der aktiven Seite.
+- **`Alt + Enter` & sanfteres Fluggefühl:** Borderless-Fullscreen-Modus sowie geschmeidiges Damping für WASD/Q/E-Flugbewegungen.
+- **DirectX-12- & Stabilitäts-Upgrades:** Automatische High-Performance-GPU-Auswahl (`IDXGIFactory6::EnumAdapterByGpuPreference`) für Hybrid-Laptops, parallele Shader-Kompilierung beim Kaltstart, `R11G11B10_FLOAT`-Lighting-Buffer gegen Sky-Banding und sanftes `maxPatches`-LOD-Cap bei extremen Settings.
 
 ---
 
