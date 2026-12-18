@@ -325,19 +325,65 @@ float4 terrainPS(Vertex i):SV_TARGET {
     float ice=smoothstep(.92,1.055,abs(n.y)+sim.ice+stone.z*.036+climate.z*.064)*saturate(sim.ice*40);
     float snowline=planet.w-abs(n.y)*1400+sim.solarMode*season.z*n.y*1340+climate.w*480+stone.x*320+detail*32;
     if(i.river.x>0 && h+i.river.x>0){
-        float shoal=exp(-i.river.x*.28);
-        float3 clear=lerp(float3(.006,.044,.055),float3(.055,.185,.153),shoal);
-        float3 gravel=float3(.24,.197,.109)*(.81+.43*detail);
-        float3 waterColor=lerp(clear,gravel,exp(-i.river.x*1.35));
-        return float4(waterColor*sim.depthTint,i.river.z<.5?2:3+i.river.z/255.);
+        float d=i.river.x;
+        float distW=length(i.rel);
+        // Physical Beer-Lambert absorption: red fades fastest, then green, then blue.
+        float3 absorb=exp(-d*float3(.46,.17,.085));
+        float3 deepRiver=float3(.004,.024,.034);
+        float3 midRiver=float3(.014,.078,.076);
+        float3 volume=lerp(deepRiver,midRiver,exp(-d*.24));
+        float3 gravel=float3(.21,.172,.108)*(.78+.38*detail+.16*stone.y);
+        // Subtle animated caustics on shallow sunlit beds (< 4.5 m).
+        float cFade=(1-smoothstep(.5,4.8,d))*(1-smoothstep(45,260,distW))*saturate(dot(n,sun.xyz)*3.5);
+        float caust=0;
+        if(cFade>.01){
+            float c1=abs(field(micro*1.15+float3(sun.w*.22,0,-sun.w*.17)).x);
+            float c2=abs(field(micro*1.85+float3(-sun.w*.19,0,sun.w*.25)).y);
+            caust=pow(saturate(1-min(c1,c2)*2.6),3)*cFade;
+        }
+        float3 bedCol=gravel*(1+.85*caust);
+        float3 waterColor=lerp(volume,bedCol,absorb);
+        // Delicate river-margin froth in very shallow, flowing water.
+        float edgeZone=saturate(1-d/.65)*(i.river.z>.5?1:.35);
+        float lace=smoothstep(.16,.58,field(micro*1.9-sun.w*.45).x*.55+field(micro*5.5+sun.w*.7).y*.45+.25*edgeZone);
+        float bankFoam=edgeZone*edgeZone*lace*sim.foam*.55*(1-smoothstep(180,950,distW));
+        waterColor=lerp(waterColor*sim.depthTint,float3(.76,.84,.86),bankFoam);
+        return float4(waterColor,i.river.z<.5?2:3+i.river.z/255.);
     }
     humidity+=.34*i.river.y;
     if(h<0) {
-        float shelf=exp(h/sim.shelf);
-        float3 sea=lerp(float3(.001,.012,.037),float3(.018,.285,.28),shelf*shelf);
-        float surf=saturate(1+h/2)*sim.foam*smoothstep(.15,.55,field(micro*.43+sun.w*.33).x+.5*saturate(1+h/3));
-        sea=lerp(sea*sim.depthTint,float3(.68,.81,.82),surf);
-        return float4(lerp(sea,float3(.65,.8,.93),ice),ice>=.5?0:1-ice);
+        float d=-h;
+        float distW=length(i.rel);
+        float shelf=exp(-d/max(10.,sim.shelf));
+        // Physical Beer-Lambert coastal transition: deep sapphire -> emerald shallows -> sunlit sand.
+        float3 deepSea=float3(.0015,.011,.034);
+        float3 midSea=float3(.009,.125,.142);
+        float3 sea=lerp(deepSea,midSea,pow(shelf,1.65));
+        float3 seaSand=float3(.34,.255,.155)*(.86+.26*detail+.18*stone.z);
+        float cFade=(1-smoothstep(.6,6.5,d))*(1-smoothstep(65,380,distW))*saturate(dot(n,sun.xyz)*3.5);
+        float caust=0;
+        if(cFade>.01){
+            float c1=abs(field(micro*.85+float3(sun.w*.18,0,-sun.w*.14)).x);
+            float c2=abs(field(micro*1.55+float3(-sun.w*.16,0,sun.w*.22)).y);
+            caust=pow(saturate(1-min(c1,c2)*2.5),3)*cFade;
+        }
+        float3 absorb=exp(-d*float3(.42,.14,.058));
+        sea=lerp(sea,seaSand*(1+.9*caust),absorb*.92);
+        // Layered, lacy animated breaking surf lines (replaces blobby shoreline noise).
+        float shoreBand=1-smoothstep(.0,3.2,d);
+        float surf=0;
+        if(shoreBand>.005 && sim.foam>0){
+            float warp=field(micro*.16).x*2.4+field(micro*.48).y*.75;
+            float phaseWave=d*2.75-sun.w*sim.waveSpeed*1.65+warp;
+            float crest=pow(saturate(.5+.5*sin(phaseWave)),5);
+            float lace=field(micro*1.35+float3(sun.w*.12,0,0)).x*.55+field(micro*4.2-float3(0,0,sun.w*.19)).y*.45;
+            float detailFoam=smoothstep(-.05,.48,lace+.32*shoreBand);
+            float swash=saturate(1-d/.42)*smoothstep(-.18,.38,lace+.35);
+            float breakers=crest*smoothstep(.15,2.6,d)*(1-smoothstep(1.8,3.2,d))*smoothstep(-.02,.46,lace+.22);
+            surf=saturate((swash*.88+breakers*.72)*detailFoam)*sim.foam*(1-smoothstep(450,2400,distW));
+        }
+        sea=lerp(sea*sim.depthTint,float3(.82,.88,.90),surf);
+        return float4(lerp(sea,float3(.68,.82,.94),ice),ice>=.5?0:1-ice);
     }
     float dist=length(i.rel);
     float4 cliffs=field(micro/128);
@@ -377,7 +423,8 @@ float4 terrainPS(Vertex i):SV_TARGET {
     float load=1-exp(-packMM*.42);
     snow=max(snow,retention*smoothstep(.04,.9,load*(1+.48*detail+.24*shape)));
     float soaked=precip.z*(1-smoothstep(30000,95000,dist));
-    land*=1-.32*max(sim.wetness,soaked);
+    float wetBeach=(1-smoothstep(0.,1.75,h+.28*detail))*(1-snow);
+    land*=1-max(.32*max(sim.wetness,soaked),.42*wetBeach);
     land=lerp(land,lerp(float3(.56,.68,.78),float3(.91,.957,1),.55+.24*shape),snow);
     float3 bump=crags.yzw*.17+cracks.xyz*.16+rubble.zxy*.115+grit2.xyz*.085*fine;
     bump+=sim.strata*(seam*cracks.yxz*.14+fracture*crags.zxy*.23);
@@ -574,86 +621,177 @@ float2 sphere(float3 rd,float height){
     return h<0 ? float2(-1,-1) : float2(-b-d,-b+d);
 }
 float3 normalAt(float3 p){return normalize(pole.xyz*(1+pole.w/R)+p/R);}
-float3 water(float3 p,float3 rd,float3 n,float3 base,float3 light,float kind){
+float3 water(float3 p,float3 rd,float3 n,float3 base,float3 light,float kind,float directShadow,float cloudShadow){
     float3 pos=p+pole.xyz*pole.w+phase.xyz;
     float dist=length(p);
-    float3 wave=0;
+    bool isOcean=kind<1.5;
+    bool isLake=kind>=1.5&&kind<2.5;
+    bool isRiver=kind>=2.5;
     float3 wind=windVector(),across=cross(pole.xyz,wind);
-    float wavelength=33*sim.waveScale;
-    if(kind>2.5){
+    float wavelength=(isOcean?36.:isLake?14.:9.5)*sim.waveScale;
+    if(isRiver){
         float angle=(kind-3.5)*6.2831853;
         float3 axis=tangent(n);
         float3 current=axis*cos(angle)+cross(n,axis)*sin(angle);
         pos-=current*(sim.currentSpeed*sun.w);
-        wind=current;across=cross(n,wind);wavelength*=.24;
+        wind=current;across=cross(n,wind);
     }
-    // Spatial changes in swell direction and groups break up parallel crests.
-    float3 swell=field(pos*.03125).xyz+field(pos*.125).yzx*.24;
+    // Broadband domain-warped trochoidal wave spectrum (eliminates waffle/grid interference).
     float pixelWidth=dist*(2*look.w/weather.w);
     float t=sun.w*sim.waveSpeed;
-    // Snap to the same 4096 m lattice as the floating origin.
+    float3 warp=field(pos*.021+wind*(t*.015)).xyz*3.1+field(pos*.089-across*(t*.024)).yzx*.85;
+    float3 wave=0;
+    float crestHeight=0;
     const float unitK=6.2831853/4096;
-    [unroll]for(int j=0;j<7;j++){
-        float a=sin(j*4.74)*(.38+j*.079);
-        float3 K=unitK*round((wind*cos(a)+across*sin(a))*(4096/wavelength));
-        float k=length(K);
-        float phi=dot(K,pos+swell*min(4.5,1.37/k))-sqrt(sim.gravity*k)*t+j*2.399963;
-        float filterWeight=1-smoothstep(.08,.47,pixelWidth/wavelength);
-        wave-=K*(cos(phi)*filterWeight*.037/k);
-        wavelength*=.537;
+    static const float angles[10]={0.08,-0.31,0.57,-0.79,0.22,-0.52,0.94,-0.16,0.68,-1.12};
+    float amp=.046;
+    [unroll]for(int j=0;j<10;j++){
+        float a=angles[j]*(isRiver?.62:.95);
+        float3 dir=wind*cos(a)+across*sin(a);
+        float3 K=unitK*round(dir*(4096/max(.6,wavelength)));
+        float k=max(1e-5,length(K));
+        float omega=sqrt(sim.gravity*k);
+        float phi=dot(K,pos+warp*min(3.8,1.15/k))-omega*t+j*2.399963;
+        float filterW=1-smoothstep(.07,.44,pixelWidth/wavelength);
+        // Trochoidal crest sharpening: steeper crests, broader troughs.
+        float s=sin(phi),c=cos(phi);
+        float steep=(c+.34*(c*c-s*s));
+        wave-=K*(steep*filterW*amp/k);
+        crestHeight+=max(0,s)*filterW*amp;
+        wavelength*=.66;
+        amp*=.86;
     }
-    wave+=field(pos*.25-wind*t*.54).xyz*(.054*(1-smoothstep(.35,3.8,pixelWidth)));
-    if(pixelWidth<.26)wave+=field(pos*4-wind*t*.77).xyz*(.056*(1-smoothstep(.035,.26,pixelWidth)));
-    if(precip.x>0 && dist<50){
+    // Multi-scale advected capillary micro-ripples (crossed directions prevent banding).
+    float micro1=1-smoothstep(.16,2.8,pixelWidth);
+    float micro2=1-smoothstep(.045,.65,pixelWidth);
+    float micro3=1-smoothstep(.01,.16,pixelWidth);
+    float3 r1=field(pos*.37-wind*(t*.48)+warp*.12).xyz;
+    float3 r2=field(pos*1.45+across*(t*.36)-wind*(t*.31)).yzx;
+    float3 r3=micro3>0?field(pos*5.6-wind*(t*.68)-across*(t*.22)).zxy:0;
+    wave+=(r1*.062*micro1+r2*.054*micro2+r3*.042*micro3);
+    // Raindrop ring ripples on nearby water.
+    if(precip.x>0 && dist<55){
         float3 u=tangent(n),v=cross(n,u);
         float2 uv=3*float2(dot(pos,u),dot(pos,v));
         float2 delta=frac(uv)-.5;
         float age=frac(hash(floor(uv))+2.6*sun.w);
         float ring=length(delta)-age*.45;
         float impulse=ring*exp(-ring*ring*290)*(1-age);
-        wave+=(u*delta.x+v*delta.y)*impulse*(21*precip.x*(1-precip.y)*(1-smoothstep(10,50,dist)));
+        wave+=(u*delta.x+v*delta.y)*impulse*(24*precip.x*(1-precip.y)*(1-smoothstep(12,55,dist)));
     }
-    float3 m=normalize(n+(wave-n*dot(wave,n))*sim.waves*(kind>1.5?(kind>2.5?.71:.38):1));
-    // Air to water, unpolarized dielectric Fresnel.
+    // Lake cat's-paws: alternating glassy calm streaks & wind-rippled patches.
+    float gustMod=1;
+    if(isLake){
+        float gust=smoothstep(-.22,.48,field(pos*.019-wind*(t*.018)).z+.38*field(pos*.062).x);
+        gustMod=.36+.64*gust;
+    }else if(isRiver){
+        gustMod=.78+.22*smoothstep(-.2,.5,field(pos*.09).x);
+    }
+    float waveAmp=sim.waves*(isOcean?1.08:isRiver?.78:.56)*gustMod;
+    float3 tangentWave=wave-n*dot(wave,n);
+    float3 m=normalize(n+tangentWave*waveAmp);
+    // Prevent grazing normals from pointing away from the viewer.
+    if(dot(m,-rd)<.02)m=normalize(m-rd*(.02-dot(m,-rd)));
+
+    // Unpolarized dielectric Fresnel (Air -> Water using sim.ior).
     float ci=saturate(dot(m,-rd)),eta=sim.ior;
-    float ct=sqrt(1-(1-ci*ci)/(eta*eta));
+    float ct=sqrt(max(0,1-(1-ci*ci)/(eta*eta)));
     float rs=(ci-eta*ct)/(ci+eta*ct),rp=(eta*ci-ct)/(eta*ci+ct);
-    float fr=.5*(rs*rs+rp*rp);
+    float fr=saturate(.5*(rs*rs+rp*rp));
     float3 r=reflect(rd,m);
-    float sparkle=pow(saturate(dot(r,sun.xyz)),lerp(550,96,saturate(dist/500000)));
-    float3 sky=lerp(lerp(float3(.82,.44,.28),float3(.52,.67,.91),smoothstep(.04,.31,dot(n,sun.xyz))),float3(.055,.19,.39),saturate(dot(n,r)*2));
-    float daylight=smoothstep(-.12,.32,dot(n,sun.xyz));
-    if(kind>1.5){
-        float windBand=field(pos*.015625-wind*t*.013).z;
-        base*=.98+.13*windBand;
-        float tufts=field(r*6.2+pole.xyz*17+sun.w*.00034).x;
-        float high=smoothstep(.04,.31,tufts+sim.clouds-.45);
-        sky=lerp(sky,float3(.72,.76,.81),high*.42);
-    }
-    // Trace the reflected direction against visible terrain. A miss retains sky radiance.
-    if(dist<22000 && dot(r,n)>.005) {
-        float t=dist*.025;
-        [loop] for(int k=0;k<32;k++){
-            float4 clip=project(p+r*t);
+    if(dot(r,n)<.01)r=normalize(r+n*(.01-dot(r,n)));
+
+    float sunElev=dot(n,sun.xyz);
+    float daylight=smoothstep(-.12,.28,sunElev);
+    float dusk=1-smoothstep(-.02,.28,sunElev);
+    // Physically motivated sky reflection dome (zenith -> horizon -> solar aureole + clouds).
+    float rElev=saturate(dot(n,r));
+    float3 zenithCol=lerp(float3(.035,.105,.245),float3(.065,.185,.395),daylight);
+    float3 horizonCol=lerp(float3(.34,.47,.66),float3(.92,.48,.24),saturate(dusk*sim.sunset));
+    float3 skyCol=lerp(horizonCol,zenithCol,pow(rElev,.52))*sim.sky;
+    float rSun=saturate(dot(r,sun.xyz));
+    skyCol+=light*lerp(float3(1,.72,.42),float3(1,.92,.82),1-dusk)*(pow(rSun,10)*.28+pow(rSun,64)*.55)*cloudShadow;
+    // Soft cloud reflection across the water mirror.
+    float cloudNoise=field(r*4.6+pole.xyz*13+float3(sun.w*.0004,0,0)).x*.62+field(r*11.2-pole.xyz*7).y*.38;
+    float cloudRefl=smoothstep(.02,.36,cloudNoise+sim.clouds-.46)*saturate(rElev*4)*(1-smoothstep(.75,1.,rElev));
+    float3 cloudCol=lerp(float3(.76,.80,.86),float3(1,.64,.42),saturate(dusk*sim.sunset*.85))*lerp(.45,1.05,daylight);
+    skyCol=lerp(skyCol,cloudCol,cloudRefl*.52);
+    skyCol*=lerp(.12,1.,daylight);
+
+    // Upgraded Screen-Space Reflections with 4-step binary refinement for crisp trees & cliffs.
+    float ssrMask=0;
+    if(dist<26000 && dot(r,n)>.003){
+        float stepT=max(.35,dist*.018);
+        float prevT=0;
+        [loop] for(int k=0;k<36;k++){
+            float4 clip=project(p+r*stepT);
             float2 uv=clip.xy/clip.w*float2(.5,-.5)+.5;
             if(any(uv<=0)||any(uv>=1)||clip.w<0)break;
             int2 cell=int2(uv*weather.zw);
             float gap=clip.w-depth(cell);
-            if(gap>0 && gap<t*.4){
-                float4 sampleMat=surface.Load(int3(cell,0));
-                if(sampleMat.w<.5) {
-                    float edge=saturate(15*min(min(uv.x,1-uv.x),min(uv.y,1-uv.y)))*.78*exp(-.00016*t);
-                    float3 reflection=sampleMat.rgb*(.25+1.25*saturate(-1-sampleMat.w));
-                    sky=lerp(sky,reflection,edge);
-                    sparkle*=1-edge;
-                    break;
+            if(gap>0 && gap<stepT*.45){
+                float loT=prevT,hiT=stepT;
+                [unroll]for(int b=0;b<4;b++){
+                    float midT=.5*(loT+hiT);
+                    float4 cMid=project(p+r*midT);
+                    float2 uvMid=cMid.xy/cMid.w*float2(.5,-.5)+.5;
+                    if(all(uvMid>0)&&all(uvMid<1)&&cMid.w>0 && cMid.w>depth(int2(uvMid*weather.zw)))hiT=midT;
+                    else loT=midT;
                 }
+                float4 cHit=project(p+r*hiT);
+                float2 uvHit=cHit.xy/cHit.w*float2(.5,-.5)+.5;
+                if(all(uvHit>0)&&all(uvHit<1)){
+                    int2 hitCell=int2(uvHit*weather.zw);
+                    float4 sampleMat=surface.Load(int3(hitCell,0));
+                    if(sampleMat.w<.5){
+                        float edge=saturate(14*min(min(uvHit.x,1-uvHit.x),min(uvHit.y,1-uvHit.y)))*.86*exp(-.00012*hiT);
+                        float shade=sampleMat.w<0?saturate(-1-sampleMat.w):.55;
+                        float3 reflCol=sampleMat.rgb*(.24*sim.sky+1.15*shade*directShadow)*daylight;
+                        skyCol=lerp(skyCol,reflCol,edge);
+                        ssrMask=edge;
+                    }
+                }
+                break;
             }
-            t*=1.32;
+            prevT=stepT;
+            stepT*=1.22;
         }
     }
-    return base*(.17+1.12*saturate(dot(n,sun.xyz)))*daylight + sky*fr*daylight*.42*sim.reflection+
-        (fr*4+.75)*sparkle*light*sim.glint;
+
+    // Physical dual-lobe GGX sun specular (crisp glitter + sunset ribbon).
+    float3 hVec=normalize(sun.xyz-rd);
+    float nh=saturate(dot(m,hVec)),nl=saturate(dot(m,sun.xyz)),nv=max(.02,ci);
+    float distRough=smoothstep(40,6500,dist);
+    float a1=lerp(.028,.11,distRough),a2=lerp(.12,.28,distRough);
+    float d1=(a1*a1)/(3.141593*pow(nh*nh*(a1*a1-1)+1,2));
+    float d2=(a2*a2)/(3.141593*pow(nh*nh*(a2*a2-1)+1,2));
+    float spec=(d1*.22+d2*.085)*(fr*3.2+.18)*saturate(nl*3.5)*(1-ssrMask*.9)*directShadow;
+
+    // Translucent emerald-turquoise subsurface scattering in backlit wave crests.
+    float backLit=pow(saturate(dot(rd,sun.xyz)),3.5)*saturate(1-rElev*.8);
+    float crestScatter=saturate(crestHeight*14*sim.waves+.25*(1-saturate(dot(n,m))*12));
+    float3 sssColor=isOcean?float3(.018,.235,.215):float3(.028,.165,.135);
+    float3 sss=sssColor*light*directShadow*(backLit*.55+.16*saturate(sunElev))*crestScatter*(1-fr);
+
+    // Subtle wind-driven ocean whitecap lace on steep wave crests.
+    float whitecap=0;
+    if(isOcean && sim.foam>0 && sim.wind>8){
+        float windFactor=saturate((sim.wind-8)/36.);
+        float steepness=length(tangentWave)*waveAmp;
+        float capNoise=field(pos*.92-wind*(t*.35)).x*.55+field(pos*3.1+across*(t*.28)).y*.45;
+        whitecap=smoothstep(.24,.56,steepness*1.65+crestHeight*4.5+capNoise*.25)*windFactor*sim.foam*(1-smoothstep(400,3200,dist));
+    }
+
+    // Energy-conserving water composition: refracted body*(1-fr) + SSS + reflections*fr + GGX glint + whitecaps.
+    float3 diffuseLight=(.22*sim.sky*cloudShadow+1.08*saturate(dot(m,sun.xyz))*directShadow)*daylight;
+    float3 body=base*diffuseLight*(1-fr)+sss;
+    float3 reflected=skyCol*(fr*sim.reflection*1.08);
+    float3 col=body+reflected+spec*light*sim.glint;
+    if(whitecap>.002){
+        float3 foamCol=float3(.84,.90,.92)*(.28*sim.sky+1.02*saturate(sunElev)*directShadow)*daylight;
+        col=lerp(col,foamCol,saturate(whitecap*.68));
+    }
+    return col;
 }
 float3 atmosphere(float3 rd,float endT,float3 color,float jitter){
     float2 span=sphere(rd,95000);
@@ -756,7 +894,13 @@ float4 composePS(float4 frag:SV_Position):SV_TARGET{
         float3 light=direct(s);
         float cover=groundCover(p,n,s);
         float shadow=1-cover*sim.cloudShade;
-        if(mat.w>.5) color=water(p,rd,n,mat.rgb,light,mat.w)*shadow;
+        if(mat.w>.5){
+            float directShadow=shadow;
+            if(endT<2800 && s>-.02 && sim.shadows>0){
+                directShadow*=lerp(1,sunlightAt(p,n),sim.shadows);
+            }
+            color=water(p,rd,n,mat.rgb,light,mat.w,directShadow,shadow);
+        }
         else {
             float3 dx=derivative(px,int2(1,0),p);
             float3 dy=derivative(px,int2(0,1),p);

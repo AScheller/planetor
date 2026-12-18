@@ -45,7 +45,7 @@ Das Video zeigt die 7 wichtigsten Meilensteine – jeweils mit **Feature** und d
 ## ⚡ Schnellstart & Download
 
 ### Option A: Fertige Windows-Version herunterladen (ohne Compiler)
-👉 **[Neuestes Release (`v13.1`) auf GitHub herunterladen](https://github.com/AScheller/planetor/releases/latest)** – ZIP entpacken und `Planetor.exe` direkt starten (Windows x64 mit DirectX-12-GPU).
+👉 **[Neuestes Release (`v13.2`) auf GitHub herunterladen](https://github.com/AScheller/planetor/releases/latest)** – ZIP entpacken und `Planetor.exe` direkt starten (Windows x64 mit DirectX-12-GPU).
 
 ### Option B: Selbst bauen (PowerShell)
 1. **Voraussetzungen:** Windows x64, DirectX-12-fähige GPU, Visual Studio C++ x64 Build Tools & Windows SDK.
@@ -61,7 +61,11 @@ Das Video zeigt die 7 wichtigsten Meilensteine – jeweils mit **Feature** und d
    Get-Content .\Planetor.log
    ```
 
-### Neu in Version 13 / 13.1 (Usability, DX12 & Stabilität)
+### Neu in Version 13 – 13.2 (Wasser-Overhaul, Usability, DX12 & Stabilität)
+- **Neuer physikalischer Wasser-Shader (v13.2, 127,8 FPS @ 1080p auf GTX 1080):**
+  - **Beer-Lambert-Tiefenabsorption & Flachwasser-Kaustiken:** Durchscheinendes Küsten- & Flussbett mit animierten Kaustiken, abgedunkeltem nassem Strandsaum und feiner, mehrstufiger Brandungs-Schaumstruktur statt klobiger Schaum-Blobs.
+  - **10 breitbandige, domain-gewarpte Trochoiden-Wellen + 3-Oktaven-Mikro-Ripples:** Beseitigt Karo-/Waffelmuster, ergänzt „Cat's Paws“-Windfelder auf Seen, gerichtete Fluss-Ripples und Wind-Whitecaps auf dem Ozean.
+  - **Fresnel-Energieerhaltung, 2-Lobe-GGX-Glitzern, Subsurface-Scattering & Schatten auf Wasser:** Realistisches Durchleuchten von Wellenkämmen im Gegenlicht, physikalische Himmels-/Wolkenreflexionen, SSR mit 4-Schritt-Binärverfeinerung für scharfe Baum-/Bergspiegelungen sowie echte Sonnen-/Geländeschatten aufs Wasser.
 - **Ein-Klick-Szenenwechsel (`< | Scenes | >` im Header, `Ctrl + E` & `[` / `]`):** Sichtbare Vor-/Zurück-Buttons direkt im Editor-Header sowie ein rechts angedockter **Scenes-Browser**, der beim Anklicken aller 28 Beispiele aus `Examples/` **offen bleibt**, sodass man die gesamte Welt live daneben durchklicken kann.
 - **`Ctrl + F` – Parameter-Suche:** Durchsucht alle 176 Regler über 22 Seiten live und springt per Klick/Enter direkt zur passenden Seite (`Shift+Klick` öffnet als schwebendes Fenster).
 - **`?` / `Ctrl + H` – Shortcut-Hilfe:** Zweispaltige In-App-Übersicht aller Flug-, Editor- und v13-Tastenkürzel.
